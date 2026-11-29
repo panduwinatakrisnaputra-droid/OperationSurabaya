@@ -923,3 +923,41 @@ footer {
         max-height: 380px;
     }
 }
+/* ==============================
+   BASE HP PER TIM
+   ============================== */
+.team-base-hp {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: #0d151e;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--team-color, var(--line));
+}
+.team-base-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font: 10px 'DM Mono', monospace;
+    color: var(--muted);
+    letter-spacing: 1px;
+}
+.team-base-info strong { color: var(--text); font-size: 12px; letter-spacing: 0; }
+.team-base-track {
+    height: 10px;
+    margin-top: 7px;
+    background: #26313d;
+    border-radius: 10px;
+    overflow: hidden;
+}
+.team-base-fill {
+    height: 100%;
+    background: var(--team-color, var(--lime));
+    border-radius: 10px;
+    transition: width .4s ease, background .3s ease;
+}
+.team-base-hp.is-low .team-base-fill { background: var(--red); animation: team-base-pulse 1s ease-in-out infinite; }
+.team-base-hp.is-low .team-base-info strong { color: var(--red); }
+.team-base-hp.is-destroyed { opacity: .65; border-left-color: var(--red); }
+.team-base-hp.is-destroyed .team-base-info strong { color: var(--red); }
+.team-base-hp.is-destroyed .team-base-fill { background: #3a4654; }
+@keyframes team-base-pulse { 50% { opacity: .45; } }

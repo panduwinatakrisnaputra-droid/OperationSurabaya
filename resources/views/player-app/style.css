@@ -1508,3 +1508,26 @@
 @media (max-width: 420px) {
   #gameplayPanel .game-flip { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 46px); font-size: 9px; padding: 6px 9px; }
 }
+
+/* ==========================================================
+   BASE HP DI HUD (v18) + popup base diserang
+   ========================================================== */
+#gameplayPanel .gameplay-left-panel .base-hp { margin-top: 5px; }
+#gameplayPanel .gameplay-left-panel .base-hp .health-info span { color: var(--base-color, #9fb0a3); }
+#gameplayPanel .gameplay-left-panel .base-hp .health-info { margin-bottom: 3px; }
+#gameplayPanel .base-hp-fill { background: var(--base-color, var(--lime)); }
+#gameplayPanel .base-hp-fill.low { background: var(--red, #ff5d65); animation: base-hp-pulse 1s ease-in-out infinite; }
+#gameplayPanel .base-hp.base-hit { animation: base-hit-flash .7s ease-out; }
+@keyframes base-hp-pulse { 50% { opacity: .45; } }
+@keyframes base-hit-flash {
+  0%   { background: rgba(255, 93, 101, .55); box-shadow: 0 0 0 2px rgba(255, 93, 101, .9); }
+  100% { background: transparent; box-shadow: 0 0 0 0 rgba(255, 93, 101, 0); }
+}
+
+/* popup "base diserang": jangan menutupi HUD kiri atas / pill kanan atas saat landscape */
+@media (orientation: landscape) {
+  #gameplayPanel .base-defense-notification {
+    width: min(400px, calc(100% - 390px));
+    min-width: 280px;
+  }
+}

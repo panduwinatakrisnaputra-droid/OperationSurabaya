@@ -651,7 +651,39 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
     });
 }
 
-function renderDynamicTeams(teams = [], healthMap = new Map()) {
+// Bar HP base per tim (data dari /api/matches/{id}/health -> bases)
+function buildTeamBaseHp(base) {
+    if (!base || base.base_health === null || base.base_health === undefined) return null;
+
+    const max = Number(base.base_max_health) || 300;
+    const hp = Math.max(0, Number(base.base_health) || 0);
+    const percent = Math.max(0, Math.min(100, (hp / max) * 100));
+    const destroyed = Boolean(base.destroyed) || hp <= 0;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'team-base-hp' + (destroyed ? ' is-destroyed' : percent <= 30 ? ' is-low' : '');
+
+    const info = document.createElement('div');
+    info.className = 'team-base-info';
+    const label = document.createElement('span');
+    label.textContent = 'BASE HP';
+    const value = document.createElement('strong');
+    value.textContent = destroyed ? 'HANCUR' : `${hp} / ${max}`;
+    info.append(label, value);
+
+    const track = document.createElement('div');
+    track.className = 'team-base-track';
+    const fill = document.createElement('div');
+    fill.className = 'team-base-fill';
+    fill.style.width = `${percent}%`;
+    track.appendChild(fill);
+
+    wrap.append(info, track);
+    return wrap;
+}
+
+function renderDynamicTeams(teams = [], healthMap = new Map(), bases = []) {
+    const baseMap = new Map((bases || []).map(base => [String(base.team_code || '').toUpperCase(), base]));
     const grid = document.getElementById('teamPanels');
     if (!grid) return;
     grid.innerHTML = '';
@@ -690,7 +722,10 @@ function renderDynamicTeams(teams = [], healthMap = new Map()) {
         empty.textContent = 'Belum ada pemain terhubung';
         const players = document.createElement('div');
         players.id = `teamPlayers-${code.replace(/[^a-z0-9_-]/gi, '-')}`;
-        panel.append(heading, empty, players);
+        const baseHp = buildTeamBaseHp(baseMap.get(String(code).toUpperCase()));
+        panel.append(heading);
+        if (baseHp) panel.append(baseHp);
+        panel.append(empty, players);
         grid.appendChild(panel);
         renderTeam(players.id, null, team, color, healthMap);
     });
@@ -1160,7 +1195,7 @@ async function refreshDashboard() {
             );
 
         const configuredTeams = lobbyResult.lobby?.teams || [];
-        renderDynamicTeams(configuredTeams, healthMap);
+        renderDynamicTeams(configuredTeams, healthMap, healthResult.bases || []);
 
             try {
                 const analyticsResult = await api(

@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
   <link rel="stylesheet" href="pose-heal/poseHeal.css">
 </head>
 
@@ -653,6 +653,17 @@
               <div id="gameplayHealthFill" class="health-fill"></div>
             </div>
 
+            <!-- BASE HP (base tim sendiri) -->
+            <div class="base-hp" id="baseHpHud" hidden>
+              <div class="health-info">
+                <span id="baseHpLabel">BASE</span>
+                <strong id="baseHpText">300 / 300</strong>
+              </div>
+              <div class="health-bar">
+                <div id="baseHpFill" class="health-fill base-hp-fill"></div>
+              </div>
+            </div>
+
             <span id="gameplayHealthStatus" class="health-status">
               ALIVE
             </span>
@@ -1279,7 +1290,7 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>

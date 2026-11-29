@@ -1483,6 +1483,52 @@ function renderGhostMode(until) {
   ghostModeTickHandle = setInterval(tick, 1000);
 }
 
+// ---------- BASE HP di HUD (base tim sendiri) ----------
+let lastOwnBaseHp = null;
+let lastOwnBaseMatchId = null;
+let baseHitFlashTimer = null;
+
+function flashBaseHud() {
+  const box = $('baseHpHud');
+  if (!box) return;
+  box.classList.remove('base-hit');
+  void box.offsetWidth; // restart animasi
+  box.classList.add('base-hit');
+  if (baseHitFlashTimer) clearTimeout(baseHitFlashTimer);
+  baseHitFlashTimer = setTimeout(() => box.classList.remove('base-hit'), 800);
+}
+
+function renderBaseHud() {
+  const box = $('baseHpHud');
+  if (!box) return;
+  const own = String(window.currentPlayerTeam || '').toUpperCase();
+  const base = latestMatchBases.find((item) => String(item.team_code || '').toUpperCase() === own);
+
+  // migrasi base_health belum dijalankan / data belum ada -> sembunyikan bar
+  if (!base || base.base_health === null || base.base_health === undefined) {
+    box.hidden = true;
+    return;
+  }
+
+  const max = Number(base.base_max_health) || 300;
+  const hp = Math.max(0, Number(base.base_health) || 0);
+  const percent = Math.max(0, Math.min(100, (hp / max) * 100));
+  const destroyed = Boolean(base.destroyed) || hp <= 0;
+
+  box.hidden = false;
+  box.style.setProperty('--base-color', teamColor(own));
+  $('baseHpLabel').textContent = `BASE ${own}`;
+  $('baseHpText').textContent = destroyed ? 'HANCUR' : `${hp} / ${max}`;
+  const fill = $('baseHpFill');
+  fill.style.width = `${percent}%`;
+  fill.classList.toggle('low', percent <= 30);
+
+  // kedip saat HP base turun (hanya untuk match yang sama)
+  if (lastOwnBaseMatchId === match?.id && lastOwnBaseHp !== null && hp < lastOwnBaseHp) flashBaseHud();
+  lastOwnBaseMatchId = match?.id || null;
+  lastOwnBaseHp = hp;
+}
+
 async function refreshGameplayHealth() {
   if (!player || !match || !gameplayOpened) return;
 
@@ -1494,6 +1540,7 @@ async function refreshGameplayHealth() {
 
     latestMatchPlayers = result.players || [];
     latestMatchBases = result.bases || [];
+    renderBaseHud();
 
     // Perbarui daftar target musuh yang hidup di Target Picker
     syncEnemyTargets(latestMatchPlayers);
@@ -2756,9 +2803,22 @@ async function pollBaseShutdownNotifications() {
         const defender = String(data.defender_team_code || '').toUpperCase();
         const attacker = String(data.attacker_team_code || 'LAWAN').toUpperCase();
         if (defender === ownTeam) {
+          // perbarui bar Base HP langsung dari event (tanpa menunggu polling /health berikutnya)
+          const newHp = event.event_type === 'base_destroyed' ? 0 : data.base_health;
+          if (newHp !== undefined && newHp !== null) {
+            const row = latestMatchBases.find((item) => String(item.team_code || '').toUpperCase() === ownTeam);
+            if (row) {
+              row.base_health = newHp;
+              row.destroyed = newHp <= 0;
+            } else {
+              latestMatchBases.push({ team_code: ownTeam, base_health: newHp, base_max_health: data.base_max_health || 300, destroyed: newHp <= 0 });
+            }
+            renderBaseHud();
+          }
+          navigator.vibrate?.([200, 80, 200]);
           showBaseDefenseNotification(attacker, event.event_type === 'base_destroyed'
             ? { title: 'BASE HANCUR!', message: `Base ${ownTeam} dihancurkan Tim ${attacker}. Tim kamu kalah.` }
-            : { title: 'BASE DISERANG!', message: `Tim ${attacker} menembak base ${ownTeam}. Sisa HP base: ${data.base_health ?? '-'}.` });
+            : { title: 'BASE DISERANG!', message: `Tim ${attacker} menembak base ${ownTeam}${data.damage ? ` (-${data.damage} HP)` : ''}. Sisa HP base: ${data.base_health ?? '-'} / ${data.base_max_health ?? 300}.` });
         }
         if (event.event_type === 'base_destroyed' && data.winner_team_code) {
           if ($('gameplayStatus')) $('gameplayStatus').textContent = `${data.winner_team_code} WIN`;
