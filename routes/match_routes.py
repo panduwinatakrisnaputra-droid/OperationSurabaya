@@ -9,6 +9,7 @@ from app.Models.match import (
     BaseShutdownRequest,
     GhostModeScanRequest,
     WeaponUpgradeScanRequest,
+    BaseAttackRequest,
     PlayerMovementRequest,
 )
 from app.Http.Controllers import match_controller, gameplay_controller
@@ -58,6 +59,10 @@ def update_player_health(match_id: str, data: HealthUpdate):
 async def heal_player(match_id: str, data: PlayerHealRequest):
     return await gameplay_controller.heal_player(match_id, data)
 
+@router.get("/{match_id}/pose-heal/{player_id}")
+def get_pose_heal_status(match_id: str, player_id: str):
+    return gameplay_controller.get_pose_heal_status(match_id, player_id)
+
 @router.post("/{match_id}/detect-gun")
 def detect_gun(match_id: str, data: GunDetectRequest):
     return gameplay_controller.detect_gun(match_id, data)
@@ -71,6 +76,10 @@ def record_movement(match_id: str, data: PlayerMovementRequest):
     return gameplay_controller.record_player_movement(match_id, data)
 
 # QR Tactical Objectives
+@router.post("/{match_id}/base/attack")
+def attack_base(match_id: str, data: BaseAttackRequest):
+    return gameplay_controller.attack_base(match_id, data)
+
 @router.post("/{match_id}/base-shutdown/start")
 def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
     return gameplay_controller.start_base_shutdown(match_id, data)

@@ -23,6 +23,13 @@ class PlayerHealRequest(BaseModel):
     player_id: str = Field(min_length=1)
     qr_payload: Optional[str] = Field(default=None, max_length=300)
     pose_verified: bool = False
+    # Gerakan Pose Heal yang berhasil (wajib bila memakai QR base). Lihat POSE_HEAL_MOVES.
+    pose_move: Optional[str] = Field(default=None, max_length=40)
+
+class BaseAttackRequest(BaseModel):
+    """Tembak base lawan: QR base (OPS-HEALING:BASE-XXX / OPS-BASE-ATTACK:BASE-XXX)."""
+    player_id: str = Field(min_length=1)
+    qr_payload: str = Field(min_length=1, max_length=300)
 
 class PlayerShootRequest(BaseModel):
     player_id: str = Field(min_length=1)
