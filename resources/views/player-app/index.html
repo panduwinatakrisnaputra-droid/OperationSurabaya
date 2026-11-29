@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=17">
   <link rel="stylesheet" href="pose-heal/poseHeal.css">
 </head>
 
@@ -606,20 +606,15 @@
                   <span>03</span> SCAN BASE
                 </button>
 
-                <button
-                  type="button"
-                  id="scanBaseShutdownBtn"
-                  class="base-shutdown-button"
-                >
-                  <span>04</span> SHUTDOWN BASE
-                </button>
+                <!-- 04 SHUTDOWN BASE dihapus: base kini berbasis HP (03 SCAN BASE → tembak base lawan).
+                     QR lama OPS-BASE-SHUTDOWN:BASE-<TIM> tetap bisa dipindai lewat 03 SCAN BASE. -->
 
                 <button
                   type="button"
                   id="fullscreenBtn"
                   class="menu-util-button"
                 >
-                  <span>05</span> LAYAR PENUH
+                  <span>04</span> LAYAR PENUH
                 </button>
 
                 <button
@@ -627,7 +622,7 @@
                   id="gameplayLogoutBtn"
                   class="menu-logout-button"
                 >
-                  <span>06</span> LOG OUT
+                  <span>05</span> LOG OUT
                 </button>
 
                 <span
@@ -1284,7 +1279,7 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=17"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>

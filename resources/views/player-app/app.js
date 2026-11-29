@@ -196,8 +196,71 @@ function setHint(id, message, isError = false) {
 // CAMERA MANAGEMENT & FRAME CAPTURE
 // ==========================================
 
+// ---------- Balik kamera depan / belakang (dipakai kamera tembak & scanner QR) ----------
+// Pilihan disimpan per bagian: kamera tembak (ops_game_facing) dan scanner QR (ops_qr_facing).
+// Tombol ⇄ hanya muncul bila perangkat punya ≥ 2 kamera.
+const QR_FACING_KEY = 'ops_qr_facing';
+const GAME_FACING_KEY = 'ops_game_facing';
+const facingMem = {};
+
+function bacaFacing(key) {
+  let v = facingMem[key];
+  try { v = localStorage.getItem(key) || v; } catch (_) {}
+  return v === 'user' ? 'user' : 'environment';
+}
+function simpanFacing(key, v) {
+  facingMem[key] = v;
+  try { localStorage.setItem(key, v); } catch (_) {}
+}
+function qrFacing() { return bacaFacing(QR_FACING_KEY); }
+
+/** Jumlah kamera di perangkat (lengkap setelah izin kamera diberikan). */
+async function jumlahKamera() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter(d => d.kind === 'videoinput').length;
+  } catch (_) { return 1; }
+}
+
+function buatTombolBalik(facing, onClick) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'cam-flip-btn';
+  btn.textContent = facing === 'user' ? '⇄ PAKAI KAMERA BELAKANG' : '⇄ PAKAI KAMERA DEPAN';
+  btn.setAttribute('aria-label', 'Balik kamera depan / belakang');
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+let gameplayFlipBusy = false;
+async function flipGameplayCamera() {
+  if (gameplayFlipBusy) return;
+  gameplayFlipBusy = true;
+  const sebelum = bacaFacing(GAME_FACING_KEY);
+  simpanFacing(GAME_FACING_KEY, sebelum === 'user' ? 'environment' : 'user');
+  try {
+    await startGameplayCamera();
+    if (!cameraStream) {                     // kamera yang diminta gagal → kembali
+      simpanFacing(GAME_FACING_KEY, sebelum);
+      await startGameplayCamera();
+    }
+  } finally {
+    gameplayFlipBusy = false;
+  }
+}
+
+async function attachGameplayFlip() {
+  document.querySelectorAll('.game-flip').forEach(el => el.remove());
+  const host = $('gameplayPanel');
+  if (!host || !cameraStream || (await jumlahKamera()) < 2 || !cameraStream) return;
+  const btn = buatTombolBalik(bacaFacing(GAME_FACING_KEY), flipGameplayCamera);
+  btn.classList.add('game-flip');
+  host.appendChild(btn);
+}
+
 function stopGameplayCamera() {
   stopGunDetectionLoop();
+  document.querySelectorAll('.game-flip').forEach(el => el.remove());
   detachGameplayZoom();
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop());
@@ -258,9 +321,13 @@ async function startGameplayCamera() {
     // beri waktu OS melepas kamera sebelum dibuka lagi (penting di Android)
     await new Promise(resolve => setTimeout(resolve, 300));
 
+    // Kamera depan/belakang sesuai pilihan pemain (tombol ⇄). 'exact' dicoba dulu agar HP benar-benar
+    // berpindah lensa; bila tidak ada (mis. laptop 1 webcam) turun ke 'ideal' lalu kamera apa saja.
+    const facing = bacaFacing(GAME_FACING_KEY);
     const constraintAttempts = [
-      { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
-      { audio: false, video: { facingMode: { ideal: 'environment' } } },
+      { audio: false, video: { facingMode: { exact: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+      { audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+      { audio: false, video: { facingMode: { ideal: facing } } },
       { audio: false, video: true }
     ];
 
@@ -273,7 +340,9 @@ async function startGameplayCamera() {
       } catch (err) {
         lastError = err;
         // izin ditolak / kamera tidak ada: percuma dicoba ulang dengan constraint lain
-        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' || err.name === 'NotFoundError') break;
+        // NotFoundError di sini bisa berarti "kamera depan/belakang yang diminta tidak ada"
+        // (mis. laptop 1 webcam) → tetap coba constraint berikutnya; izin ditolak → berhenti.
+        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') break;
         await new Promise(resolve => setTimeout(resolve, 250));
       }
     }
@@ -289,6 +358,7 @@ async function startGameplayCamera() {
     if (message) message.textContent = 'Kamera berhasil diaktifkan.';
 
     attachGameplayZoom().catch(e => console.warn('Zoom kamera tembak tidak bisa dipasang:', e));
+    attachGameplayFlip().catch(e => console.warn('Tombol balik kamera tidak bisa dipasang:', e));
     startGunDetectionLoop();
   } catch (error) {
     console.error('Kamera gagal diaktifkan:', error);
@@ -1778,6 +1848,36 @@ function detachQrZoom(readerId) {
   if (reader && reader._qrZoomCleanup) { reader._qrZoomCleanup(); reader._qrZoomCleanup = null; }
 }
 
+// ---------- Balik kamera depan / belakang: scanner QR (helper umum ada di CAMERA MANAGEMENT) ----------
+async function flipQrScanner(scanner) {
+  const args = scanner._opsStartArgs;
+  if (!args || scanner._opsFlipping) return;
+  scanner._opsFlipping = true;
+  const sebelum = qrFacing();
+  simpanFacing(QR_FACING_KEY, sebelum === 'user' ? 'environment' : 'user');
+  try {
+    if (scanner.getState?.() === QR_SCANNER_STATE_SCANNING) await scanner.stop();
+    await scanner.start(...args);
+  } catch (e) {
+    // Kamera yang diminta tidak bisa dibuka → kembali ke kamera sebelumnya
+    console.warn('Gagal membalik kamera QR:', e);
+    simpanFacing(QR_FACING_KEY, sebelum);
+    try { await scanner.start(...args); } catch (_) {}
+  } finally {
+    scanner._opsFlipping = false;
+  }
+}
+
+/** Tombol ⇄ di bawah panel zoom; hanya bila perangkat punya ≥ 2 kamera. */
+async function pasangTombolBalikQr(scanner, panel) {
+  if ((await jumlahKamera()) < 2 || !panel.isConnected) return;
+  const baris = document.createElement('div');
+  baris.className = 'qr-zoom qr-flip';
+  baris.dataset.zoomFor = panel.dataset.zoomFor;   // ikut dilepas oleh detachQrZoom
+  baris.appendChild(buatTombolBalik(qrFacing(), () => flipQrScanner(scanner)));
+  panel.insertAdjacentElement('afterend', baris);
+}
+
 async function attachQrZoom(scanner) {
   const readerId = scanner && scanner.elementId;
   const reader = readerId && $(readerId);
@@ -1814,6 +1914,7 @@ async function attachQrZoom(scanner) {
   panel.className = 'qr-zoom';
   panel.dataset.zoomFor = readerId;
   reader.insertAdjacentElement('afterend', panel);
+  pasangTombolBalikQr(scanner, panel);
   if (!feature) {
     panel.innerHTML = '<span class="qr-zoom-note qr-zoom-unsupported">ZOOM TIDAK TERSEDIA — kamera perangkat ini tidak punya fitur zoom. Dekatkan kamera ke QR.</span>';
     return;
@@ -1950,6 +2051,10 @@ function enableQrZoomForAllScanners() {
   const asliStop = proto.stop;
   proto.start = function (camera, config, onSuccess, onError) {
     const scanner = this;
+    // Simpan argumen asli agar scanner bisa di-restart saat kamera dibalik (flipQrScanner)
+    this._opsStartArgs = [camera, config, onSuccess, onError];
+    // Kamera depan/belakang mengikuti pilihan pemain (tombol ⇄ di bawah kamera)
+    if (camera && typeof camera === 'object' && 'facingMode' in camera) camera = { facingMode: qrFacing() };
     const cfg = { ...(config || {}) };
     cfg.fps = Math.max(Number(cfg.fps) || 0, QR_SCAN_MIN_FPS);
     const suksesTerkunci = typeof onSuccess === 'function'
@@ -2217,7 +2322,9 @@ async function scanGhostQrImage(file) {
 //     selama QR base terlihat; damage = level senjata (POST /base/attack).
 // ==========================================
 
-const BASE_QR_PREFIXES = ['OPS-HEALING:', 'OPS-BASE-ATTACK:'];
+// QR Base Shutdown lama (OPS-BASE-SHUTDOWN:) juga diterima: base kini berbasis HP, jadi QR yang
+// sudah tercetak dipakai untuk tembak base lawan / pose heal di base sendiri.
+const BASE_QR_PREFIXES = ['OPS-HEALING:', 'OPS-BASE-ATTACK:', 'OPS-BASE-SHUTDOWN:'];
 const BASE_LOCK_HOLD_MS = 1800;      // QR base tetap "terkunci" sesaat setelah terakhir terlihat
 const BASE_FIRE_GAP_MS = 1000;       // = SHOOT_COOLDOWN_SECONDS di backend
 
@@ -2864,7 +2971,7 @@ function classifyHudStatus(text) {
 
 
 $('scanWeaponQrBtn').addEventListener('click', startWeaponQrScanner);
-$('scanBaseShutdownBtn').addEventListener('click', startBaseShutdownScanner);
+$('scanBaseShutdownBtn')?.addEventListener('click', startBaseShutdownScanner);   // tombol sudah dihapus (Base HP)
 $('closeBaseDefenseNotification').addEventListener('click', () => $('baseDefenseNotification')?.classList.remove('visible'));
 $('closeBaseShutdownBtn').addEventListener('click', () => stopBaseShutdownScanner(true));
 $('cancelBaseShutdownBtn').addEventListener('click', () => {
