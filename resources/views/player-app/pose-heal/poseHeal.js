@@ -6,7 +6,8 @@
 //
 // Alur satu gerakan:
 //   MENU → (klik gerakan) TUTORIAL → BERSIAP 5 dtk → DETEKSI (lakukan gerakan sampai
-//   terdeteksi HIJAU, maks 15 dtk) → GERAK 10 dtk dinilai → HASIL → MENU
+//   terdeteksi HIJAU, maks 15 dtk) → GERAK: kumpulkan 6 dtk gerakan BENAR dalam jendela
+//   10 dtk (POSE_BENAR_MS / POSE_GERAK_MS; lulus begitu 6 dtk tercapai) → HASIL → MENU
 //
 // Logika deteksi dipakai LANGSUNG dari proyek_militer_pose/web agar sama dengan proyek kelompok:
 //   • pose.js     : gambar kerangka & teks. Model (MediaPipe + KNN, file yang sama) dimuat
@@ -21,21 +22,33 @@
 import {
   badanLengkap, StabilisatorDeteksi, formatNama, KlasifikasiPose, float16ke32
 } from './proyek_militer_pose/web/engine.js';
-import { PenilaiGerakan, LabelHalus, MAKS_CELAH } from './proyek_militer_pose/web/aturan.js';
+import { PenilaiGerakan, LabelHalus } from './proyek_militer_pose/web/aturan.js';
 import {
-  POSE_GERAKAN, POSE_INFO, POSE_HEAL_HP, POSE_GERAK_MS, POSE_TUTORIAL_MS, POSE_BERSIAP_MS,
+  POSE_GERAKAN, POSE_INFO, POSE_HEAL_HP, POSE_GERAK_MS, POSE_BENAR_MS, POSE_TUTORIAL_MS, POSE_BERSIAP_MS,
   POSE_TUNGGU_DETEKSI_MS, POSE_HASIL_MS, POSE_TUTORIAL_SRC, HP_PLAYER_AWAL
 } from './config.js';
 
 const FASE_AKTIF = ['TUTORIAL', 'BERSIAP', 'DETEKSI', 'GERAK'];
 
+/** Jeda antar-frame terlama yang masih dihitung (kamera tersendat tidak boleh "menambah" waktu benar). */
+const MAKS_JEDA_FRAME = 0.5;
+
 /**
- * Syarat lulus = PenilaiGerakan.lulus() proyek pose (rasio cocok ≥ ambang DAN salah baca
- * berturut-turut ≤ MAKS_CELAH), tetapi salah baca dihitung sampai akhir POSE_GERAK_MS.
- * lulus() bawaan memakai DURASI_GERAK 5 dtk, sehingga salah baca di detik 5–10 terlewat.
+ * Total detik gerakan BENAR (kumulatif, tidak harus berturut-turut) dari catatan PenilaiGerakan
+ * [detik sejak fase GERAK mulai, cocok]. Tiap bacaan cocok dihitung sampai bacaan berikutnya.
  */
-export function lulusGerakan(penilai, durasiDetik = POSE_GERAK_MS / 1000) {
-  return penilai.rasio() >= penilai.ambang && penilai.celahTerpanjang(durasiDetik) <= MAKS_CELAH;
+export function detikBenar(penilai) {
+  const c = penilai ? penilai.catatan : [];
+  let total = 0;
+  for (let i = 0; i + 1 < c.length; i++) {
+    if (c[i][1]) total += Math.min(MAKS_JEDA_FRAME, Math.max(0, c[i + 1][0] - c[i][0]));
+  }
+  return total;
+}
+
+/** Syarat lulus: ≥ POSE_BENAR_MS (6 dtk) gerakan benar dalam jendela POSE_GERAK_MS (10 dtk). */
+export function lulusGerakan(penilai, targetDetik = POSE_BENAR_MS / 1000) {
+  return detikBenar(penilai) >= targetDetik - 1e-9;
 }
 
 // ── Muat model pose ─────────────────────────────────────────────────
@@ -381,9 +394,7 @@ export function buatPoseHeal(opsi) {
     hasil = {
       berhasil: r.ok,
       healed: r.healed || 0,
-      rasio: penilai ? penilai.rasio() : 0,
-      ambang: penilai ? penilai.ambang : 0,
-      celah: penilai ? penilai.celahTerpanjang(POSE_GERAK_MS / 1000) : 0,
+      benar: Math.min(detikBenar(penilai), POSE_BENAR_MS / 1000),
       gagalDeteksi
     };
     statusPesan = r.alasan; statusError = !r.ok;
@@ -467,6 +478,7 @@ export function buatPoseHeal(opsi) {
       cocokKini = terlihat && labelKini === gerakan;
       penilai.tambah(Math.min((now() - tFase) / 1000, POSE_GERAK_MS / 1000), cocokKini);
       kirimSinyal(cocokKini);
+      if (lulusGerakan(penilai)) selesaiGerak(false);   // 6 dtk benar tercapai → langsung lulus
     }
 
     stage.classList.toggle('ok', hijauTarget || (fase === 'GERAK' && cocokKini));
@@ -516,13 +528,20 @@ export function buatPoseHeal(opsi) {
       peringatanBadan();
 
     } else if (fase === 'GERAK') {
+      const target = POSE_BENAR_MS / 1000;
+      const benar = Math.min(detikBenar(penilai), target);
       tulis(ctx, nama(gerakan).toUpperCase(), W / 2, H * 0.12, WARNA.kuning, U * 1.3, 'center');
-      bilah(ctx, 12, H * 0.15, W - 24, Math.round(U * 0.7), (now() - tFase) / POSE_GERAK_MS, WARNA.hijau);
+      // Bilah utama: kemajuan waktu gerakan BENAR menuju 6 dtk
+      bilah(ctx, 12, H * 0.15, W - 24, Math.round(U * 0.7), benar / target, WARNA.hijau);
+      tulis(ctx, `Benar ${benar.toFixed(1)} / ${target.toFixed(1)} dtk`, W / 2, H * 0.15 + U * 1.9,
+        WARNA.putih, U * 0.85, 'center');
+      // Bilah tipis: sisa jendela waktu 10 dtk
+      bilah(ctx, 12, H * 0.15 + U * 2.5, W - 24, Math.max(4, Math.round(U * 0.25)),
+        1 - (now() - tFase) / POSE_GERAK_MS, WARNA.kuning);
       tulis(ctx, `Terbaca: ${labelKini === '-' ? '-' : formatNama(labelKini)}`, 12, H - U * 2.3,
         cocokKini ? WARNA.hijau : WARNA.merah, U * 0.9);
-      tulis(ctx, `Cocok ${Math.round(penilai.rasio() * 100)}% (butuh ${Math.round(penilai.ambang * 100)}%)`,
-        12, H - U, WARNA.putih, U * 0.8);
-      tulis(ctx, `${sisa(POSE_GERAK_MS).toFixed(1)} dtk`, W - 12, H - U, WARNA.putih, U * 0.9, 'right');
+      tulis(ctx, `Butuh ${Math.max(0, target - benar).toFixed(1)} dtk lagi`, 12, H - U, WARNA.putih, U * 0.8);
+      tulis(ctx, `sisa ${sisa(POSE_GERAK_MS).toFixed(1)} dtk`, W - 12, H - U, WARNA.putih, U * 0.9, 'right');
 
     } else if (fase === 'SIMPAN') {
       tulis(ctx, 'Menyimpan hasil…', W / 2, H * 0.5, WARNA.putih, U * 1.2, 'center');
@@ -533,7 +552,7 @@ export function buatPoseHeal(opsi) {
         ok ? WARNA.hijau : WARNA.merah, U * 1.6, 'center');
       const rinci = hasil.gagalDeteksi
         ? 'Gerakan tidak terdeteksi dalam batas waktu'
-        : `Cocok ${Math.round(hasil.rasio * 100)}% (butuh ${Math.round(hasil.ambang * 100)}%) · salah baca terlama ${hasil.celah.toFixed(1)} dtk`;
+        : `Gerakan benar ${hasil.benar.toFixed(1)} / ${(POSE_BENAR_MS / 1000).toFixed(1)} dtk (jendela ${POSE_GERAK_MS / 1000} dtk)`;
       tulis(ctx, rinci, W / 2, H * 0.45 + U * 1.6, WARNA.putih, U * 0.7, 'center');
       if (!ok) tulis(ctx, 'Gerakan masih bisa dicoba lagi', W / 2, H * 0.45 + U * 2.8, WARNA.kuning, U * 0.75, 'center');
     }

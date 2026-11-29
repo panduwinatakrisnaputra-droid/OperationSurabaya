@@ -109,7 +109,7 @@ Pemain dapat berinteraksi dengan pos fisik di arena pertandingan menggunakan kam
 | **Ghost Mode** | Pos rahasia di arena | `OPS-GHOST-MODE:GM-001` | Pemain mendapatkan efek kebal (Immunity) dari semua tembakan selama 3 menit. 1x per match. |
 | **Rover** | Pos netral di arena | `OPS-ROVER:RV-001` | Kebal 3 menit (mekanisme Ghost Mode). Tiap station Rover hanya bisa dipakai **satu pemain** per match. Discan lewat tombol **02 GHOST / ROVER**. |
 | **Base (Heal / Tembak)** | Base masing-masing tim | `OPS-HEALING:BASE-RED` / `BLUE` / `GREEN` / `YELLOW` | Tombol **03 SCAN BASE**. Base tim sendiri → **Pose Detection for Heal** (10 gerakan, +10 HP per gerakan yang lulus, tiap gerakan 1x per match). Base lawan → **mode tembak base**: HP base 300, damage = level senjata (10/15/20/25). Base HP 0 → tim tersebut kalah; tim terakhir yang base-nya berdiri menang. |
-| **Base Shutdown** | Base tim lawan | `OPS-BASE-SHUTDOWN:BASE-RED` / `BASE-BLUE` | Sabotase base lawan! Memicu countdown 10 detik. Jika berhasil bertahan, tim penyerang langsung memenangkan match! |
+| ~~Base Shutdown~~ | — | `OPS-BASE-SHUTDOWN:BASE-RED` / `BASE-BLUE` | **Diganti sistem Base HP.** Tombol SHUTDOWN BASE dihapus; QR lama ini tetap bisa dipindai lewat **03 SCAN BASE** dan berfungsi sama seperti QR Base (base lawan = tembak, base sendiri = heal). Tidak ada lagi menang instan lewat countdown. |
 
 ---
 
@@ -126,9 +126,8 @@ Seluruh aset QR code sudah disiapkan di folder `QR/`:
 3. **Healing Base Stations:**
    - Buka `QR/healing-qr/PRINT_HEALING_BASE_QR.pdf` dan cetak.
    - Pasang `BASE-RED.png` di markas tim Merah, dan `BASE-BLUE.png` di markas tim Biru.
-4. **Base Shutdown Sabotage Targets:**
-   - Cetak `QR/base-shutdown-qr/BASE-RED.png` (pasang di inti pertahanan base Red).
-   - Cetak `QR/base-shutdown-qr/BASE-BLUE.png` (pasang di inti pertahanan base Blue).
+4. **Base Shutdown (tidak wajib lagi):**
+   - Base kini berbasis HP; cukup pasang QR Base di poin 3. QR `QR/base-shutdown-qr/` yang sudah terlanjur dicetak boleh tetap dipasang — isinya diperlakukan sama dengan QR Base.
 
 ---
 
@@ -198,8 +197,10 @@ Jika ingin setup ulang database dari scratch, jalankan file SQL migration beriku
 Digabung dari proyek simulasi (simulasi ai).
 - **Backend:** `gameplay_controller.py` (`attack_base`, `get_pose_heal_status`, `heal_player` dengan `pose_move`, Rover di `activate_ghost_mode_qr`); route baru `POST /api/matches/{id}/base/attack` dan `GET /api/matches/{id}/pose-heal/{player_id}`; `/health` kini juga mengirim `bases`.
 - **Player Portal:** folder `resources/views/player-app/pose-heal/` berisi modul pose (`poseHeal.js`, model KNN `proyek_militer_pose/web/model`, `pose_landmarker_lite.task`, video tutorial `Gerakan/`). Deteksi pose berjalan di browser pemain; video kamera tidak dikirim ke server. Butuh internet (MediaPipe dari CDN) dan HTTPS/localhost.
-- **Base Shutdown** lama tetap ada dan tidak diubah (QR `OPS-BASE-SHUTDOWN:` terpisah).
+- **Base Shutdown diganti Base HP:** tombol 04 SHUTDOWN BASE dihapus, endpoint `/base-shutdown/start|complete` mengembalikan HTTP 410 (`BASE_SHUTDOWN_ENABLED = False` di `gameplay_controller.py`), dan QR `OPS-BASE-SHUTDOWN:` diterima sebagai QR Base. Layar hasil match menampilkan alasan "Base X hancur (HP 0)".
 - **Zoom kamera scanner QR:** semua scanner (Weapon, Ghost/Rover, Scan Base, Base Shutdown) otomatis mendapat slider zoom + tombol −/+ + cubit (pinch) bila kamera HP mendukung zoom hardware (Chrome/Edge Android, sebagian Safari iOS 17+). Kode: `attachQrZoom` di `player-app/app.js`. Mode tembak base memakai penguncian QR 1,8 dtk (QR yang terlihat sekejap tetap bisa ditembak).
 - **Kunci QR 1,8 detik (semua scanner):** QR yang terbaca walau hanya sepersekian detik langsung diproses dan ditampilkan "✓ QR TERKUNCI" (bingkai hijau + hitung mundur) selama 1,8 dtk sejak terakhir terlihat. Scanner membaca 15 fps dan memakai pembaca QR bawaan HP (BarcodeDetector) bila tersedia. Kode: `markQrLock` / `qrScannerOptions` di `player-app/app.js`.
 - **Zoom kamera tembak (layar gameplay):** panel ZOOM di kiri bawah (slider, −/+, cubit dua jari). Kamera dengan zoom hardware → zoom asli; tanpa zoom hardware (webcam laptop) → zoom digital 1–4×: tampilan diperbesar dan frame yang dikirim ke detektor pistol/plat ikut dipotong, jadi musuh jauh lebih mudah terdeteksi. Kode: `attachGameplayZoom` & `captureGameplayFrameBase64` di `player-app/app.js`.
+- **Balik kamera depan / belakang:** tombol ⇄ di layar tembak (di atas panel ZOOM) dan di bawah kamera setiap scanner QR; hanya muncul bila perangkat punya ≥ 2 kamera. Pilihan diingat per bagian (`ops_game_facing`, `ops_qr_facing`). Panel Pose Heal punya tombol balik sendiri (default kamera depan).
+- **Penilaian Pose Heal:** setelah gerakan terdeteksi HIJAU, pemain harus mengumpulkan **6 dtk gerakan benar (kumulatif, tidak harus berturut-turut) dalam jendela 10 dtk** → langsung lulus (+10 HP) begitu 6 dtk tercapai; bila 10 dtk habis → gagal, boleh dicoba lagi. Atur di `pose-heal/config.js` (`POSE_BENAR_MS`, `POSE_GERAK_MS`).
 - Model pose dilatih ulang oleh kelompok pose? Jalankan `python ekspor_web.py` di proyek pose, lalu salin ulang folder `web/model/` ke `pose-heal/proyek_militer_pose/web/model/`.

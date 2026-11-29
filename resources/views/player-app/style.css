@@ -1489,3 +1489,22 @@
   #gameplayPanel .game-zoom .qr-zoom-range { min-width: 36px; }
   #gameplayPanel .game-zoom .qr-zoom-btn { width: 26px; height: 26px; }
 }
+
+/* ===== Tombol balik kamera depan / belakang ===== */
+.cam-flip-btn {
+  padding: 7px 11px; cursor: pointer;
+  font: 700 10px 'DM Mono', monospace; letter-spacing: 1px;
+  color: #9be4ff; background: rgba(70, 180, 255, .14); border: 1px solid #77d8ff;
+}
+.cam-flip-btn:active { transform: translateY(1px); }
+.qr-zoom.qr-flip { margin-top: 6px; }
+#gameplayPanel .game-flip {
+  position: absolute; z-index: 40;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 52px);
+  background: rgba(5, 10, 18, .72); backdrop-filter: blur(3px);
+}
+#gameplayPanel.menu-open .game-flip { visibility: hidden; }
+@media (max-width: 420px) {
+  #gameplayPanel .game-flip { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 46px); font-size: 9px; padding: 6px 9px; }
+}

@@ -26,14 +26,24 @@ _last_shot_at = {}  # player_id -> monotonic time tembakan terakhir
 # ==========================================
 # BASE HP + POSE HEAL + ROVER (digabung dari "simulasi ai")
 # ==========================================
-# Satu QR per base (OPS-HEALING:BASE-<TIM>, juga menerima OPS-BASE-ATTACK:BASE-<TIM>):
+# Satu QR per base (OPS-HEALING:BASE-<TIM>, juga menerima OPS-BASE-ATTACK:BASE-<TIM> dan
+# QR Base Shutdown lama OPS-BASE-SHUTDOWN:BASE-<TIM>, agar QR yang sudah dicetak tetap terpakai):
 #   • dipindai pemilik base → Pose Detection for Heal (10 gerakan, +10 HP, tiap gerakan sekali)
 #   • dipindai tim lawan    → tembak base, damage = level senjata (WEAPON_DAMAGE_BY_LEVEL)
 # Base HP 0 → tim pemilik kalah (semua pemainnya tereliminasi); tim terakhir yang base-nya
 # masih berdiri memenangkan pertandingan.
 # Tabel/kolom yang dibutuhkan: lihat pose_heal_base_rover_migration.sql
 BASE_MAX_HEALTH = 300
-BASE_QR_PREFIXES = ("OPS-HEALING:", "OPS-BASE-ATTACK:")
+BASE_QR_PREFIXES = ("OPS-HEALING:", "OPS-BASE-ATTACK:", "OPS-BASE-SHUTDOWN:")
+
+# Base Shutdown (scan + countdown 10 dtk = langsung menang) DIGANTI sistem Base HP:
+# base hanya bisa dikalahkan dengan menembaknya sampai HP 0. Endpoint lama dimatikan agar
+# tidak ada jalan pintas menang. Set True hanya bila ingin memakai mode lama lagi.
+BASE_SHUTDOWN_ENABLED = False
+BASE_SHUTDOWN_DISABLED_MSG = (
+    "Base Shutdown sudah diganti sistem Base HP. Gunakan menu 03 SCAN BASE lalu tembak "
+    "base lawan sampai HP-nya 0."
+)
 TEAM_CODES = ("RED", "BLUE", "GREEN", "YELLOW")
 
 POSE_HEAL_AMOUNT = 10
@@ -1138,6 +1148,8 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
 
 def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
     """Validasi awal dan umumkan ancaman shutdown ke tim pemilik base."""
+    if not BASE_SHUTDOWN_ENABLED:
+        raise HTTPException(status_code=410, detail=BASE_SHUTDOWN_DISABLED_MSG)
     try:
         match_res = supabase.table("matches").select("id,status").eq("id", match_id).limit(1).execute()
         if not match_res.data:
@@ -1202,6 +1214,8 @@ def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
 
 def complete_base_shutdown(match_id: str, data: BaseShutdownRequest):
     """Finalisasi shutdown base setelah countdown di Player Portal selesai."""
+    if not BASE_SHUTDOWN_ENABLED:
+        raise HTTPException(status_code=410, detail=BASE_SHUTDOWN_DISABLED_MSG)
     try:
         match_res = supabase.table("matches").select("id,status,winner_team_code").eq("id", match_id).limit(1).execute()
         if not match_res.data:
@@ -1692,12 +1706,23 @@ def get_match_result(match_id: str):
             supabase.table("game_events")
             .select("event_type, event_data")
             .eq("match_id", match_id)
-            .in_("event_type", ["base_shutdown_success", "match_completed"])
+            .in_("event_type", ["base_destroyed", "base_shutdown_success", "match_completed"])
             .execute()
         ).data or []
+        # Sistem Base HP: event base_destroyed yang mencatat pemenang = base terakhir yang
+        # hancur dan mengakhiri pertandingan (base yang hancur lebih dulu tidak dihitung).
+        final_destroyed = next(
+            (e for e in end_events
+             if e.get("event_type") == "base_destroyed" and (e.get("event_data") or {}).get("winner_team_code")),
+            None,
+        )
         base_event = next((e for e in end_events if e.get("event_type") == "base_shutdown_success"), None)
         elimination_event = next((e for e in end_events if e.get("event_type") == "match_completed"), None)
-        if base_event:
+        if final_destroyed:
+            defender = (final_destroyed.get("event_data") or {}).get("defender_team_code")
+            reason = "base_destroyed"
+            reason_text = f"Base {defender} hancur (HP 0)" if defender else "Base lawan hancur (HP 0)"
+        elif base_event:
             reason = "base_shutdown"
             defender = (base_event.get("event_data") or {}).get("defender_team_code")
             reason_text = f"Base {defender} dinonaktifkan" if defender else "Base lawan dinonaktifkan"

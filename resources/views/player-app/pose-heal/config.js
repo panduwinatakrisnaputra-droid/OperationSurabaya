@@ -11,7 +11,8 @@ export const HP_PLAYER_AWAL = 100;                 // = match_players.max_health
 
 export const POSE_GERAKAN  = URUTAN;               // 10 gerakan (= POSE_HEAL_MOVES di backend)
 export const POSE_HEAL_HP  = TAMBAH_DARAH;         // +10 HP (= POSE_HEAL_AMOUNT di backend)
-export const POSE_GERAK_MS = 10000;                // 10 detik gerakan dinilai
+export const POSE_GERAK_MS = 10000;                // jendela penilaian 10 detik
+export const POSE_BENAR_MS = 6000;                 // lulus bila total gerakan BENAR ≥ 6 dtk dalam jendela itu
 
 export const POSE_TUTORIAL_MS       = 5000;        // animasi pengganti (video diputar sampai selesai)
 export const POSE_BERSIAP_MS        = 5000;        // hitung mundur persiapan
