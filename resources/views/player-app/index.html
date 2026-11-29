@@ -5,7 +5,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="pose-heal/poseHeal.css">
 </head>
 
 <body>
@@ -594,7 +595,7 @@
                   id="scanGhostQrBtn"
                   class="ghost-scan-button"
                 >
-                  <span>02</span> GHOST MODE
+                  <span>02</span> GHOST / ROVER
                 </button>
 
                 <button
@@ -602,7 +603,7 @@
                   id="openHealingBtn"
                   class="healing-open-button"
                 >
-                  <span>03</span> BASE HEALING
+                  <span>03</span> SCAN BASE
                 </button>
 
                 <button
@@ -959,82 +960,25 @@
 
     </div>
 
-    <!-- ================================== -->
-    <!-- BASE HEALING QR -->
-    <!-- ================================== -->
-
-    <div
-      id="healingQrModal"
-      class="weapon-qr-modal hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="healingQrTitle"
-    >
-
+    <!-- SCAN BASE: base sendiri = Pose Detection for Heal, base lawan = mode tembak base -->
+    <div id="healingQrModal" class="weapon-qr-modal hidden" role="dialog" aria-modal="true" aria-labelledby="healingQrTitle">
       <div class="weapon-qr-dialog">
 
         <div class="weapon-qr-head">
-
-          <div>
-            <span class="weapon-kicker">BASE SUPPORT</span>
-            <h2 id="healingQrTitle">BASE HEALING</h2>
-          </div>
-
-          <button
-            type="button"
-            id="closeHealingQrBtn"
-            class="weapon-qr-close"
-            aria-label="Tutup healing"
-          >×</button>
-
+          <div><span class="weapon-kicker">BASE</span><h2 id="healingQrTitle">SCAN BASE</h2></div>
+          <button type="button" id="closeHealingQrBtn" class="weapon-qr-close" aria-label="Tutup healing">×</button>
         </div>
-
-        <p class="weapon-qr-help">
-          Scan QR di base tim sendiri untuk membuka menu healing.
-        </p>
-
+        <p class="weapon-qr-help">Scan QR base. <b>Base tim sendiri</b> → Pose Detection for Heal (10 gerakan, +10 HP). <b>Base lawan</b> → mode tembak base (damage sesuai level senjata).</p>
         <div id="healingQrReader"></div>
-
-        <div class="weapon-qr-divider">
-          <span>ATAU</span>
-        </div>
-
-        <label class="weapon-qr-file-label" for="healingQrFile">
-          PILIH GAMBAR QR DARI GALERI / FILE
-        </label>
-
-        <input
-          id="healingQrFile"
-          type="file"
-          accept="image/*"
-          capture="environment"
-        >
-
-        <!-- HEALING MENU -->
-        <section id="healingMenu" class="healing-menu hidden">
-
-          <strong>HEALING STATION TERVERIFIKASI</strong>
-
-          <p id="healingPoseInstruction">
-            Aktifkan pose detection dan lakukan pose healing yang telah ditentukan.
-          </p>
-
-          <div
-            id="healingPoseStatus"
-            class="weapon-qr-modal-status"
-            aria-live="polite"
-          >
-            Menunggu pose healing...
-          </div>
-
-          <div class="healing-progress">
-            <div id="healingProgressFill"></div>
-          </div>
-
-          <span id="healingCountdown">
-            POSE BELUM TERDETEKSI
-          </span>
-
+        <div class="weapon-qr-divider"><span>ATAU</span></div>
+        <label class="weapon-qr-file-label" for="healingQrFile">PILIH GAMBAR QR DARI GALERI / FILE</label>
+        <input id="healingQrFile" type="file" accept="image/*" capture="environment">
+        <section id="baseAttackPanel" class="base-attack-panel hidden" aria-live="polite">
+          <strong>MODE TEMBAK BASE <span id="baseAttackTeam">-</span></strong>
+          <div class="base-attack-hp"><div id="baseAttackHpFill"></div></div>
+          <span id="baseAttackHpText">HP BASE -</span>
+          <span id="baseAttackLock" class="base-attack-lock">ARAHKAN KAMERA KE QR BASE</span>
+          <button type="button" id="baseAttackBtn" class="base-attack-button" disabled>TEMBAK BASE</button>
         </section>
 
         <p
@@ -1148,26 +1092,10 @@
       <div class="weapon-qr-dialog">
 
         <div class="weapon-qr-head">
-
-          <div>
-            <span class="weapon-kicker">HIDDEN FIELD STATION</span>
-            <h2 id="ghostQrTitle">GHOST MODE SCANNER</h2>
-          </div>
-
-          <button
-            type="button"
-            id="closeGhostQrBtn"
-            class="weapon-qr-close"
-            aria-label="Tutup scanner"
-          >×</button>
-
+          <div><span class="weapon-kicker">HIDDEN FIELD STATION</span><h2 id="ghostQrTitle">GHOST MODE / ROVER</h2></div>
+          <button type="button" id="closeGhostQrBtn" class="weapon-qr-close" aria-label="Tutup scanner">×</button>
         </div>
-
-        <p class="weapon-qr-help">
-          Scan QR Ghost Mode di lokasi khusus untuk mendapatkan
-          kekebalan sementara. Kamu tetap bisa menembak selama efek aktif.
-        </p>
-
+        <p class="weapon-qr-help">Scan QR Ghost Mode atau Rover di lokasi khusus untuk mendapatkan kekebalan sementara. Kamu tetap bisa menembak selama efek aktif. Rover hanya bisa dipakai satu pemain per pertandingan.</p>
         <div id="ghostQrReader"></div>
 
         <div class="weapon-qr-divider">
@@ -1341,6 +1269,9 @@
 
   </main>
 
+  <!-- POSE DETECTION FOR HEAL (isi dibuat oleh pose-heal/poseHeal.js) -->
+  <div id="poseHealPanel" class="ph" hidden role="dialog" aria-modal="true" aria-labelledby="phTitle"></div>
+
   <!-- ================================== -->
   <!-- EXTERNAL LIBRARIES -->
   <!-- ================================== -->
@@ -1353,7 +1284,7 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=15"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>

@@ -36,6 +36,7 @@ let latestGunDetection = {
   updatedAt: 0
 };
 let latestMatchPlayers = [];
+let latestMatchBases = [];   // HP base tiap tim dari /health (fitur Base HP)
 
 // QR & Tactical Objective State
 let weaponQrScanner = null;
@@ -197,6 +198,7 @@ function setHint(id, message, isError = false) {
 
 function stopGameplayCamera() {
   stopGunDetectionLoop();
+  detachGameplayZoom();
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null;
@@ -214,13 +216,22 @@ function captureGameplayFrameBase64(quality = 0.72, maxWidth = 640) {
     return null;
   }
 
-  const scale = Math.min(1, maxWidth / video.videoWidth);
+  // Zoom digital (bila kamera tidak punya zoom hardware): kirim hanya bagian tengah 1/zoom
+  // dari frame, sama persis dengan yang terlihat di layar → objek jauh tampak lebih besar
+  // bagi detektor pistol & plat. Koordinat kotak deteksi tetap cocok dengan tampilan.
+  const z = gameplayDigitalZoom();
+  const sw = video.videoWidth / z;
+  const sh = video.videoHeight / z;
+  const sx = (video.videoWidth - sw) / 2;
+  const sy = (video.videoHeight - sh) / 2;
+
+  const scale = Math.min(1, maxWidth / sw);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
 
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', quality);
 }
 
@@ -277,6 +288,7 @@ async function startGameplayCamera() {
     if (status) status.textContent = 'CAMERA CONNECTED';
     if (message) message.textContent = 'Kamera berhasil diaktifkan.';
 
+    attachGameplayZoom().catch(e => console.warn('Zoom kamera tembak tidak bisa dipasang:', e));
     startGunDetectionLoop();
   } catch (error) {
     console.error('Kamera gagal diaktifkan:', error);
@@ -295,6 +307,156 @@ async function startGameplayCamera() {
       if (message) message.textContent = 'Kamera gagal diaktifkan (' + (error.name || 'Error') + (error.message ? ': ' + error.message : '') + ').';
     }
     updateShootButtonReadiness();
+  }
+}
+
+// ==========================================
+// ZOOM KAMERA TEMBAK (layar gameplay)
+// Panel ZOOM di kiri bawah (seberang tombol FIRE): slider, tombol −/+, dan cubit dua jari.
+//   • Kamera punya zoom hardware (umumnya HP Android/Chrome) → zoom asli lensa/sensor.
+//   • Tidak punya (webcam laptop, sebagian HP) → ZOOM DIGITAL 1–4×: tampilan diperbesar dan
+//     frame yang dikirim ke detektor pistol/plat ikut dipotong (captureGameplayFrameBase64),
+//     jadi musuh yang jauh benar-benar lebih mudah terdeteksi, bukan sekadar tampilan.
+// ==========================================
+const GAME_ZOOM_KEY = 'ops_game_zoom';
+const GAME_DIGITAL_ZOOM = { min: 1, max: 4, step: 0.1 };
+let gameZoom = { mode: 'none', value: 1, cleanup: null, token: 0 };
+
+function gameplayDigitalZoom() {
+  return gameZoom.mode === 'digital' ? Math.max(1, Number(gameZoom.value) || 1) : 1;
+}
+
+function applyGameplayVideoZoom() {
+  const video = $('gameplayCamera');
+  if (!video) return;
+  const z = gameplayDigitalZoom();
+  video.style.transformOrigin = 'center center';
+  video.style.transform = z > 1 ? `scale(${z})` : '';
+}
+
+function detachGameplayZoom() {
+  gameZoom.token++;
+  if (gameZoom.cleanup) { try { gameZoom.cleanup(); } catch (_) {} }
+  gameZoom = { mode: 'none', value: 1, cleanup: null, token: gameZoom.token };
+  document.querySelectorAll('.game-zoom').forEach(el => el.remove());
+  applyGameplayVideoZoom();
+}
+
+function readHardwareZoom(track) {
+  try {
+    const caps = track?.getCapabilities?.() || {};
+    const zoom = caps.zoom;
+    if (zoom && Number(zoom.max) > Number(zoom.min)) return { min: Number(zoom.min), max: Number(zoom.max), step: Number(zoom.step) || 0.1 };
+  } catch (_) { /* browser tanpa getCapabilities (mis. Firefox) */ }
+  return null;
+}
+
+async function attachGameplayZoom() {
+  detachGameplayZoom();
+  const token = gameZoom.token;
+  const host = $('gameplayPanel');
+  const track = cameraStream?.getVideoTracks?.()[0];
+  if (!host || !track) return;
+
+  const build = (mode, range) => {
+    if (token !== gameZoom.token) return;
+    if (gameZoom.cleanup) { try { gameZoom.cleanup(); } catch (_) {} }
+    document.querySelectorAll('.game-zoom').forEach(el => el.remove());
+
+    const { min, max, step } = range;
+    const panel = document.createElement('div');
+    panel.className = 'qr-zoom game-zoom';
+    panel.dataset.mode = mode;
+    panel.innerHTML =
+      '<span class="qr-zoom-label">ZOOM</span>' +
+      '<button type="button" class="qr-zoom-btn" data-arah="-1" aria-label="Perkecil zoom">−</button>' +
+      `<input type="range" class="qr-zoom-range" min="${min}" max="${max}" step="${step}" aria-label="Level zoom kamera tembak">` +
+      '<button type="button" class="qr-zoom-btn" data-arah="1" aria-label="Perbesar zoom">+</button>' +
+      '<b class="qr-zoom-val"></b>' +
+      `<small class="game-zoom-mode" title="${mode === 'hardware' ? 'Zoom asli kamera HP/perangkat' : 'Zoom digital dari website (kamera tidak punya zoom)'}">${mode === 'hardware' ? 'KAMERA' : 'DIGITAL'}</small>`;
+    host.appendChild(panel);
+
+    const rangeEl = panel.querySelector('.qr-zoom-range');
+    const label = panel.querySelector('.qr-zoom-val');
+    const clamp = v => Math.min(max, Math.max(min, Number(v) || min));
+    const show = v => { rangeEl.value = v; label.textContent = `${Number(v).toFixed(1)}×`; };
+
+    let busy = false, pending = null;
+    async function setZoom(v) {
+      v = clamp(v); show(v); pending = v;
+      if (mode === 'digital') {
+        pending = null;
+        gameZoom.value = v;
+        applyGameplayVideoZoom();
+        try { localStorage.setItem(GAME_ZOOM_KEY, String(v)); } catch (_) {}
+        return;
+      }
+      if (busy) return;
+      busy = true;
+      try {
+        while (pending !== null && token === gameZoom.token) {
+          const target = pending; pending = null;
+          try {
+            await track.applyConstraints({ advanced: [{ zoom: target }] });
+            gameZoom.value = target;
+            try { localStorage.setItem(GAME_ZOOM_KEY, String(target)); } catch (_) {}
+          } catch (e) {
+            console.warn('Zoom hardware gagal, beralih ke zoom digital:', e);
+            gameZoom.mode = 'digital';
+            build('digital', GAME_DIGITAL_ZOOM);
+            return;
+          }
+        }
+      } finally { busy = false; }
+    }
+
+    gameZoom.mode = mode;
+    let saved = NaN;
+    try { saved = Number(localStorage.getItem(GAME_ZOOM_KEY)); } catch (_) {}
+    let current = min;
+    if (mode === 'hardware') { try { current = Number(track.getSettings?.().zoom) || min; } catch (_) {} }
+    const awal = Number.isFinite(saved) && saved >= min && saved <= max ? saved : current;
+    show(awal);
+    gameZoom.value = mode === 'digital' ? awal : current;
+    applyGameplayVideoZoom();               // digital → perbesar tampilan; hardware → reset
+    if (mode === 'hardware' && awal !== current) setZoom(awal);
+
+    rangeEl.addEventListener('input', () => setZoom(rangeEl.value));
+    panel.querySelectorAll('.qr-zoom-btn').forEach(btn => btn.addEventListener('click', () => {
+      const langkah = Math.max(step, (max - min) / 20);
+      setZoom(Number(rangeEl.value) + Number(btn.dataset.arah) * langkah);
+    }));
+
+    // Cubit (pinch) dua jari di area kamera
+    const stage = $('gameplayCamera')?.parentElement || host;
+    let jarakAwal = 0, zoomAwal = awal;
+    const jarak = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const onStart = e => { if (e.touches.length === 2) { jarakAwal = jarak(e.touches); zoomAwal = Number(rangeEl.value); } };
+    const onMove = e => {
+      if (e.touches.length !== 2 || !jarakAwal) return;
+      e.preventDefault();
+      setZoom(zoomAwal * (jarak(e.touches) / jarakAwal));
+    };
+    const onEnd = e => { if (e.touches.length < 2) jarakAwal = 0; };
+    stage.addEventListener('touchstart', onStart, { passive: true });
+    stage.addEventListener('touchmove', onMove, { passive: false });
+    stage.addEventListener('touchend', onEnd);
+    gameZoom.cleanup = () => {
+      stage.removeEventListener('touchstart', onStart);
+      stage.removeEventListener('touchmove', onMove);
+      stage.removeEventListener('touchend', onEnd);
+    };
+  };
+
+  // Langsung tampilkan panel; HP Android kadang baru mengisi kemampuan zoom sesaat
+  // setelah kamera berjalan → cek ulang hingga ±2 dtk lalu naikkan ke zoom hardware.
+  let hw = readHardwareZoom(track);
+  build(hw ? 'hardware' : 'digital', hw || GAME_DIGITAL_ZOOM);
+  for (let i = 0; !hw && i < 8; i++) {
+    await new Promise(r => setTimeout(r, 250));
+    if (token !== gameZoom.token || track.readyState !== 'live') return;
+    hw = readHardwareZoom(track);
+    if (hw) build('hardware', hw);
   }
 }
 
@@ -1261,6 +1423,7 @@ async function refreshGameplayHealth() {
     ]);
 
     latestMatchPlayers = result.players || [];
+    latestMatchBases = result.bases || [];
 
     // Perbarui daftar target musuh yang hidup di Target Picker
     syncEnemyTargets(latestMatchPlayers);
@@ -1598,6 +1761,225 @@ $('matchResultDetailBtn')?.addEventListener('click', async () => {
 });
 
 // ==========================================
+// ZOOM KAMERA SCANNER QR (dari proyek "simulasi ai")
+// Berlaku otomatis untuk SEMUA scanner Html5Qrcode (Weapon Upgrade, Ghost/Rover, Scan Base,
+// Base Shutdown): saat scanner mulai, panel zoom muncul di bawah kamera; saat berhenti, dilepas.
+// Memakai zoom HARDWARE kamera (Chrome/Edge Android, sebagian Safari iOS 17+, webcam PTZ),
+// sehingga gambar tetap tajam dan QR jauh lebih mudah terbaca. Bila perangkat tidak mendukung,
+// hanya muncul keterangan (zoom digital tidak dipakai karena Html5Qrcode membaca QR langsung
+// dari stream kamera). Di HP, zoom juga bisa dengan cubit (pinch) dua jari di area kamera.
+// ==========================================
+const QR_ZOOM_KEY = 'ops_qr_zoom';          // level zoom terakhir diingat di browser ini
+const QR_SCANNER_STATE_SCANNING = 2;        // Html5QrcodeScannerState.SCANNING
+
+function detachQrZoom(readerId) {
+  document.querySelectorAll(`.qr-zoom[data-zoom-for="${readerId}"]`).forEach(el => el.remove());
+  const reader = $(readerId);
+  if (reader && reader._qrZoomCleanup) { reader._qrZoomCleanup(); reader._qrZoomCleanup = null; }
+}
+
+async function attachQrZoom(scanner) {
+  const readerId = scanner && scanner.elementId;
+  const reader = readerId && $(readerId);
+  if (!reader) return;
+  detachQrZoom(readerId);
+
+  // Panel langsung muncul (status "memeriksa"), supaya pemain tahu fitur zoom ada
+  const cek = document.createElement('div');
+  cek.className = 'qr-zoom';
+  cek.dataset.zoomFor = readerId;
+  cek.innerHTML = '<span class="qr-zoom-note">ZOOM · memeriksa kamera...</span>';
+  reader.insertAdjacentElement('afterend', cek);
+
+  // Kamera bisa belum siap tepat saat start() selesai, dan beberapa HP Android baru mengisi
+  // kemampuan zoom sesaat kemudian → tunggu & coba ulang. Pembacaan yang gagal (kamera belum
+  // siap) tidak dihitung; maksimal 8 pembacaan berhasil atau 3 detik.
+  let feature = null, dibaca = 0;
+  const batasWaktu = Date.now() + 3000;
+  while (!feature && dibaca < 8 && Date.now() < batasWaktu) {
+    if (scanner.getState?.() === QR_SCANNER_STATE_SCANNING) {
+      try {
+        const f = scanner.getRunningTrackCameraCapabilities().zoomFeature();
+        dibaca++;
+        if (f.isSupported() && f.max() > f.min()) feature = f;
+      } catch (_) { /* kamera belum siap */ }
+    }
+    if (!feature) await new Promise(r => setTimeout(r, 150));
+  }
+  if (scanner.getState?.() !== QR_SCANNER_STATE_SCANNING) { cek.remove(); reader.dataset.zoomStatus = 'scanner-berhenti'; return; }
+  detachQrZoom(readerId);
+  reader.dataset.zoomStatus = feature ? 'hardware' : (dibaca ? 'tidak-didukung' : 'kamera-belum-siap');
+
+  const panel = document.createElement('div');
+  panel.className = 'qr-zoom';
+  panel.dataset.zoomFor = readerId;
+  reader.insertAdjacentElement('afterend', panel);
+  if (!feature) {
+    panel.innerHTML = '<span class="qr-zoom-note qr-zoom-unsupported">ZOOM TIDAK TERSEDIA — kamera perangkat ini tidak punya fitur zoom. Dekatkan kamera ke QR.</span>';
+    return;
+  }
+
+  const min = feature.min(), max = feature.max(), step = feature.step() || 0.1;
+  panel.innerHTML =
+    '<span class="qr-zoom-label">ZOOM</span>' +
+    '<button type="button" class="qr-zoom-btn" data-arah="-1" aria-label="Perkecil zoom">−</button>' +
+    `<input type="range" class="qr-zoom-range" min="${min}" max="${max}" step="${step}" aria-label="Level zoom kamera">` +
+    '<button type="button" class="qr-zoom-btn" data-arah="1" aria-label="Perbesar zoom">+</button>' +
+    '<b class="qr-zoom-val"></b>';
+  const range = panel.querySelector('.qr-zoom-range');
+  const label = panel.querySelector('.qr-zoom-val');
+  const clamp = v => Math.min(max, Math.max(min, Number(v) || min));
+  const show = v => { range.value = v; label.textContent = `${Number(v).toFixed(1)}×`; };
+
+  // applyConstraints tidak boleh bertumpuk: simpan permintaan terakhir saat masih sibuk
+  let busy = false, pending = null;
+  async function setZoom(v) {
+    v = clamp(v); show(v); pending = v;
+    if (busy) return;
+    busy = true;
+    try {
+      while (pending !== null) {
+        const target = pending; pending = null;
+        try {
+          await feature.apply(target);
+          try { localStorage.setItem(QR_ZOOM_KEY, String(target)); } catch (_) {}
+        } catch (e) { console.warn('Zoom kamera gagal:', e); }
+      }
+    } finally { busy = false; }
+  }
+
+  let saved = NaN;
+  try { saved = Number(localStorage.getItem(QR_ZOOM_KEY)); } catch (_) {}
+  const awal = Number.isFinite(saved) && saved >= min && saved <= max ? saved : (feature.value() || min);
+  show(awal);
+  if (awal !== feature.value()) setZoom(awal);
+
+  range.addEventListener('input', () => setZoom(range.value));
+  panel.querySelectorAll('.qr-zoom-btn').forEach(btn => btn.addEventListener('click', () => {
+    const langkah = Math.max(step, (max - min) / 20);   // ±5% rentang per klik
+    setZoom(Number(range.value) + Number(btn.dataset.arah) * langkah);
+  }));
+
+  // Cubit (pinch) dua jari di area kamera
+  let jarakAwal = 0, zoomAwal = awal;
+  const jarak = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const onStart = e => { if (e.touches.length === 2) { jarakAwal = jarak(e.touches); zoomAwal = Number(range.value); } };
+  const onMove = e => {
+    if (e.touches.length !== 2 || !jarakAwal) return;
+    e.preventDefault();
+    setZoom(zoomAwal * (jarak(e.touches) / jarakAwal));
+  };
+  const onEnd = e => { if (e.touches.length < 2) jarakAwal = 0; };
+  reader.addEventListener('touchstart', onStart, { passive: true });
+  reader.addEventListener('touchmove', onMove, { passive: false });
+  reader.addEventListener('touchend', onEnd);
+  reader.style.touchAction = 'pan-x pan-y';
+  reader._qrZoomCleanup = () => {
+    reader.removeEventListener('touchstart', onStart);
+    reader.removeEventListener('touchmove', onMove);
+    reader.removeEventListener('touchend', onEnd);
+    reader.style.touchAction = '';
+  };
+}
+
+// ==========================================
+// KUNCI QR 1,8 DETIK (lock hold, dari proyek "simulasi ai")
+// QR yang jauh/goyang sering hanya terbaca sepersekian detik. Begitu terbaca, QR dianggap
+// "terkunci" selama QR_LOCK_HOLD_MS sejak TERAKHIR terlihat: bingkai kamera menjadi hijau dan
+// muncul label "✓ QR TERKUNCI" + hitung mundur, walau QR sudah keluar dari bidikan.
+// Hasil scan tetap langsung diproses (tidak ditunda). Mode tembak base memakai kunci yang
+// sama untuk tombol TEMBAK BASE (BASE_LOCK_HOLD_MS).
+// ==========================================
+const QR_LOCK_HOLD_MS = 1800;
+const QR_SCAN_MIN_FPS = 15;                  // lebih sering membaca → QR sekejap lebih mudah tertangkap
+
+function qrLockLabel(text) {
+  const t = String(text || '').trim();
+  const isi = t.includes(':') ? t.slice(t.indexOf(':') + 1) : t;
+  return isi.length > 22 ? `${isi.slice(0, 21)}…` : isi;
+}
+
+function renderQrLock(scanner) {
+  const lock = scanner._opsLock;
+  const reader = lock && $(scanner.elementId);
+  if (!reader) return;
+  const sisa = lock.until - Date.now();
+  const aktif = sisa > 0;
+  reader.classList.toggle('qr-locked', aktif);
+  let el = reader.querySelector(':scope > .qr-lock');
+  if (!aktif) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'qr-lock';
+    el.setAttribute('role', 'status');
+    reader.appendChild(el);
+  }
+  el.textContent = Date.now() - lock.seenAt < 250
+    ? `✓ QR TERKUNCI · ${lock.label}`
+    : `◎ QR TERKUNCI · ${lock.label} · tahan ${(sisa / 1000).toFixed(1)} dtk`;
+}
+
+function markQrLock(scanner, text) {
+  const now = Date.now();
+  if (!scanner._opsLock) scanner._opsLock = {};
+  Object.assign(scanner._opsLock, { label: qrLockLabel(text), seenAt: now, until: now + QR_LOCK_HOLD_MS });
+  if (!scanner._opsLock.timer) {
+    scanner._opsLock.timer = setInterval(() => {
+      renderQrLock(scanner);
+      if (Date.now() >= scanner._opsLock.until) clearQrLock(scanner, false);
+    }, 100);
+  }
+  renderQrLock(scanner);
+}
+
+function clearQrLock(scanner, total = true) {
+  const lock = scanner._opsLock;
+  if (lock?.timer) { clearInterval(lock.timer); lock.timer = null; }
+  const reader = scanner.elementId && $(scanner.elementId);
+  if (reader) {
+    reader.classList.remove('qr-locked');
+    reader.querySelector(':scope > .qr-lock')?.remove();
+  }
+  if (total) scanner._opsLock = null;
+}
+
+function enableQrZoomForAllScanners() {
+  if (typeof Html5Qrcode === 'undefined' || Html5Qrcode.prototype._opsZoomPatched) return;
+  const proto = Html5Qrcode.prototype;
+  const asliStart = proto.start;
+  const asliStop = proto.stop;
+  proto.start = function (camera, config, onSuccess, onError) {
+    const scanner = this;
+    const cfg = { ...(config || {}) };
+    cfg.fps = Math.max(Number(cfg.fps) || 0, QR_SCAN_MIN_FPS);
+    const suksesTerkunci = typeof onSuccess === 'function'
+      ? (text, result) => { try { markQrLock(scanner, text); } catch (_) {} return onSuccess(text, result); }
+      : onSuccess;
+    const hasil = asliStart.call(this, camera, cfg, suksesTerkunci, onError);
+    Promise.resolve(hasil).then(() => attachQrZoom(this)).catch(e => console.warn('Zoom kamera QR tidak bisa dipasang:', e));
+    return hasil;
+  };
+  proto.stop = function (...args) {
+    clearQrLock(this);
+    if (this.elementId) detachQrZoom(this.elementId);
+    return asliStop.apply(this, args);
+  };
+  proto._opsZoomPatched = true;
+}
+
+/** Opsi konstruktor Html5Qrcode untuk scanner kamera: pakai pembaca QR bawaan HP
+ *  (BarcodeDetector, Chrome Android) bila ada — lebih cepat & lebih kuat untuk QR jauh. */
+function qrScannerOptions() {
+  return {
+    verbose: false,
+    formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+  };
+}
+enableQrZoomForAllScanners();
+window.addEventListener('load', enableQrZoomForAllScanners);   // bila library dimuat dari CDN cadangan
+
+// ==========================================
 // GAMEPLAY WEAPON HUD & QR UPGRADE
 // ==========================================
 
@@ -1693,10 +2075,7 @@ async function startWeaponQrScanner() {
     weaponQrRestartGameplayCamera = !!cameraStream;
     if (cameraStream) stopGameplayCamera();
 
-    weaponQrScanner = new Html5Qrcode('weaponQrReader', {
-      verbose: false,
-      formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
-    });
+    weaponQrScanner = new Html5Qrcode('weaponQrReader', qrScannerOptions());
     const config = {
       fps: 10,
       qrbox: (viewWidth, viewHeight) => {
@@ -1754,7 +2133,7 @@ async function stopGhostQrScanner(restartGameplay = true) {
   }
   $('ghostQrModal')?.classList.add('hidden');
   const button = $('scanGhostQrBtn');
-  if (button) { button.disabled = false; button.innerHTML = '<span>02</span> GHOST MODE'; }
+  if (button) { button.disabled = false; button.innerHTML = '<span>02</span> GHOST / ROVER'; }
   if (restartGameplay && ghostQrRestartGameplayCamera && gameplayOpened && !playerEliminated) {
     ghostQrRestartGameplayCamera = false;
     try { await startGameplayCamera(); } catch (error) { console.warn('Gameplay camera restart:', error); }
@@ -1795,7 +2174,7 @@ async function startGhostQrScanner() {
   try {
     ghostQrRestartGameplayCamera = !!cameraStream;
     if (cameraStream) stopGameplayCamera();
-    ghostQrScanner = new Html5Qrcode('ghostQrReader', { verbose: false, formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE] });
+    ghostQrScanner = new Html5Qrcode('ghostQrReader', qrScannerOptions());
     await ghostQrScanner.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: (w, h) => { const size = Math.max(160, Math.min(260, Math.floor(Math.min(w, h) * 0.72))); return { width: size, height: size }; }, aspectRatio: 1 },
@@ -1808,7 +2187,7 @@ async function startGhostQrScanner() {
     console.warn('Ghost QR camera error:', error);
     $('ghostQrModalStatus').textContent = 'Kamera tidak dapat dibuka. Pilih gambar QR dari galeri.';
     $('ghostQrModalStatus').style.color = '#ff858a';
-    if (button) { button.disabled = false; button.innerHTML = '<span>02</span> GHOST MODE'; }
+    if (button) { button.disabled = false; button.innerHTML = '<span>02</span> GHOST / ROVER'; }
   }
 }
 
@@ -1829,135 +2208,317 @@ async function scanGhostQrImage(file) {
 }
 
 // ==========================================
-// BASE HEALING: QR + POSE DETECTOR BRIDGE
+// SCAN BASE: POSE DETECTION FOR HEAL (base sendiri) + TEMBAK BASE (base lawan)
+// Digabung dari proyek "simulasi ai". Satu QR per base: OPS-HEALING:BASE-<TIM>
+// (OPS-BASE-ATTACK:BASE-<TIM> dari simulasi juga diterima).
+//   • Base tim sendiri → panel Pose Heal (pose-heal/poseHeal.js): 10 gerakan, tiap gerakan
+//     yang lulus dinilai 10 dtk = +10 HP lewat POST /heal (pose_move), sekali per gerakan.
+//   • Base lawan       → mode tembak base: kamera tetap menyala, tombol TEMBAK BASE aktif
+//     selama QR base terlihat; damage = level senjata (POST /base/attack).
 // ==========================================
+
+const BASE_QR_PREFIXES = ['OPS-HEALING:', 'OPS-BASE-ATTACK:'];
+const BASE_LOCK_HOLD_MS = 1800;      // QR base tetap "terkunci" sesaat setelah terakhir terlihat
+const BASE_FIRE_GAP_MS = 1000;       // = SHOOT_COOLDOWN_SECONDS di backend
 
 let healingQrScanner = null;
 let healingQrBusy = false;
 let healingQrRestartGameplayCamera = false;
 let healingStationPayload = null;
-let healingPoseTimer = null;
-let healingPoseStartedAt = null;
-let healingPoseValid = false;
-let healingCompleteBusy = false;
-const HEALING_POSE_HOLD_SECONDS = 5;
+
+let baseAttackPayload = null;
+let baseAttackTeam = null;
+let baseAttackLockUntil = 0;
+let baseAttackBusy = false;
+let baseAttackTickHandle = null;
+
+let poseHealCtrl = null;
+let poseHealUsedMoves = [];
 
 function setHealingStatus(message, isError = false) {
   const el = $('healingQrStatus');
   if (el) { el.textContent = message; el.style.color = isError ? '#ff858a' : '#9bf0c9'; }
 }
-function setHealingPoseStatus(message, isError = false) {
-  const el = $('healingPoseStatus');
-  if (el) { el.textContent = message; el.style.color = isError ? '#ff858a' : '#9bf0c9'; }
+
+function parseBaseQr(payload) {
+  const text = String(payload || '').trim();
+  const prefix = BASE_QR_PREFIXES.find(p => text.startsWith(p));
+  if (!prefix) return null;
+  const station = text.slice(prefix.length).trim().toUpperCase();
+  if (!station.startsWith('BASE-') || station.length <= 5) return null;
+  return { payload: text, station, team: station.slice(5) };
 }
-function resetHealingPoseProgress() {
-  healingPoseStartedAt = null;
-  const fill = $('healingProgressFill'); if (fill) fill.style.width = '0%';
-  const countdown = $('healingCountdown'); if (countdown) countdown.textContent = 'POSE BELUM TERDETEKSI';
+
+const myTeamCode = () => String(window.currentPlayerTeam || '').toUpperCase();
+/** Pilihan 'gambar dari galeri' hanya untuk heal; disembunyikan di mode tembak base. */
+function setHealingGalleryVisible(visible) {
+  const modal = $('healingQrModal');
+  [$('healingQrFile'), modal?.querySelector('.weapon-qr-divider'), modal?.querySelector('label[for="healingQrFile"]')]
+    .forEach(el => el?.classList.toggle('hidden', !visible));
 }
+const myHealthRow = () => latestMatchPlayers.find(item => item.player_id === player?.id) || null;
+const baseRow = team => latestMatchBases.find(b => String(b.team_code).toUpperCase() === team) || null;
+
 async function stopHealingQrScanner(restartGameplay = true) {
-  if (healingPoseTimer) clearInterval(healingPoseTimer);
-  healingPoseTimer = null; healingPoseValid = false; healingStationPayload = null;
+  stopBaseAttackMode();
+  healingStationPayload = null;
   const scanner = healingQrScanner; healingQrScanner = null;
-  if (scanner) { try { const state = scanner.getState?.(); if (state === 2 || state === 1) await scanner.stop(); } catch (_) {} try { scanner.clear(); } catch (_) {} }
+  if (scanner) {
+    try { const state = scanner.getState?.(); if (state === 2 || state === 1) await scanner.stop(); } catch (_) {}
+    try { scanner.clear(); } catch (_) {}
+  }
   $('healingQrModal')?.classList.add('hidden');
-  $('healingMenu')?.classList.add('hidden');
-  resetHealingPoseProgress();
   if (restartGameplay && healingQrRestartGameplayCamera && gameplayOpened && !playerEliminated) {
-    healingQrRestartGameplayCamera = false; try { await startGameplayCamera(); } catch (e) { console.warn(e); }
+    healingQrRestartGameplayCamera = false;
+    try { await startGameplayCamera(); } catch (e) { console.warn(e); }
   } else healingQrRestartGameplayCamera = false;
 }
-async function processHealingQrPayload(payload) {
-  if (healingQrBusy || !player || !match) return;
+
+async function processHealingQrPayload(payload, fromCamera = false) {
+  if (!player || !match) return;
+  const base = parseBaseQr(payload);
+
+  // Sudah di mode tembak base: QR base yang sama terlihat lagi → perpanjang kunci bidikan
+  if (baseAttackPayload) {
+    if (base && base.team === baseAttackTeam) lockBaseTarget();
+    return;
+  }
+  if (healingQrBusy) return;
   healingQrBusy = true;
   try {
-    if (!String(payload).startsWith('OPS-HEALING:')) throw new Error('QR bukan QR Healing Base.');
-    healingStationPayload = String(payload).trim();
-    $('healingMenu')?.classList.remove('hidden');
-    $('healingQrReader')?.classList.add('hidden');
-    $('healingQrFile')?.classList.add('hidden');
-    setHealingStatus('QR terbaca. Lakukan pose healing untuk memulai pemulihan.');
-    setHealingPoseStatus('Menunggu sinyal dari pose detector...');
-    if (window.OPERATION_SURABAYA_POSE_DETECTOR_READY !== true) {
-      setHealingPoseStatus('Pose detector belum terhubung. Hubungkan modul pose yang sudah kamu definisikan.', true);
+    if (!base) throw new Error('QR bukan QR Base. Gunakan QR yang terpasang di base.');
+    const myTeam = myTeamCode();
+    if (!myTeam) throw new Error('Tim kamu belum terbaca. Tunggu sebentar lalu scan lagi.');
+    if (base.team === myTeam) {
+      await openPoseHeal(base.payload);
+    } else {
+      if (!fromCamera) throw new Error('Mode tembak base butuh kamera langsung, tidak bisa dari gambar galeri.');
+      startBaseAttackMode(base);
     }
-  } catch (e) { setHealingStatus(e.message || 'QR tidak valid.', true); }
-  finally { healingQrBusy = false; }
+  } catch (e) {
+    setHealingStatus(e.message || 'QR tidak valid.', true);
+  } finally {
+    healingQrBusy = false;
+  }
 }
+
 async function startHealingQrScanner() {
   if (!gameplayOpened || !player || !match || playerEliminated) return;
   if (typeof Html5Qrcode === 'undefined') { setHealingStatus('Library QR scanner gagal dimuat.', true); return; }
+  stopBaseAttackMode();
   $('healingQrModal')?.classList.remove('hidden');
-  $('healingMenu')?.classList.add('hidden');
   $('healingQrReader')?.classList.remove('hidden');
-  $('healingQrFile')?.classList.remove('hidden');
+  setHealingGalleryVisible(true);
   setHealingStatus('Meminta izin kamera...');
   try {
-    healingQrRestartGameplayCamera = !!cameraStream; if (cameraStream) stopGameplayCamera();
-    healingQrScanner = new Html5Qrcode('healingQrReader', { verbose: false, formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE] });
+    healingQrRestartGameplayCamera = healingQrRestartGameplayCamera || !!cameraStream;
+    if (cameraStream) stopGameplayCamera();
+    healingQrScanner = new Html5Qrcode('healingQrReader', qrScannerOptions());
     await healingQrScanner.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: (w, h) => { const z = Math.max(160, Math.min(260, Math.floor(Math.min(w, h) * 0.72))); return { width: z, height: z }; }, aspectRatio: 1 },
-      async decoded => {
-        if (!healingQrBusy) {
-          const activeScanner = healingQrScanner; healingQrScanner = null;
-          try { await activeScanner.stop(); } catch (_) {}
-          try { activeScanner.clear(); } catch (_) {}
-          $('healingQrModal')?.classList.remove('hidden');
-          healingStationPayload = decoded;
-          await processHealingQrPayload(decoded);
-        }
-      },
+      decoded => { processHealingQrPayload(decoded, true); },
       () => {}
     );
-    setHealingStatus('Kamera aktif. Scan QR yang terpasang di base tim kamu.');
-  } catch (e) { setHealingStatus('Kamera tidak tersedia. Pilih gambar QR dari galeri.', true); }
+    setHealingStatus('Kamera aktif. Scan QR base: base sendiri = heal, base lawan = tembak.');
+  } catch (e) {
+    setHealingStatus('Kamera tidak tersedia. Pilih gambar QR dari galeri (khusus heal).', true);
+  }
 }
+
 async function scanHealingQrImage(file) {
   if (!file || typeof Html5Qrcode === 'undefined') return;
   const scanner = new Html5Qrcode('healingQrReader', { verbose: false });
-  try { const decoded = await scanner.scanFile(file, true); await processHealingQrPayload(decoded); }
+  try { const decoded = await scanner.scanFile(file, true); await processHealingQrPayload(decoded, false); }
   catch (_) { setHealingStatus('QR tidak ditemukan pada gambar.', true); }
   finally { try { scanner.clear(); } catch (_) {} $('healingQrFile').value = ''; }
 }
-async function completeHealingFromPose() {
-  if (healingCompleteBusy || !healingStationPayload || !player || !match) return;
-  healingCompleteBusy = true;
-  setHealingPoseStatus('Pose valid. Memproses healing...');
-  try {
-    const result = await api(`/api/matches/${match.id}/heal`, {
-      method: 'POST',
-      body: JSON.stringify({ player_id: player.id, qr_payload: healingStationPayload, pose_verified: true })
-    });
-    setHealingPoseStatus(result.message || 'Healing berhasil.');
-    setHealingStatus(`HP sekarang ${result.current_health}/${result.max_health}.`);
-    await refreshGameplayHealth();
-    setTimeout(() => stopHealingQrScanner(true), 1500);
-  } catch (e) { setHealingPoseStatus(e.message || 'Healing gagal.', true); }
-  finally { healingCompleteBusy = false; resetHealingPoseProgress(); }
+
+// ---------- Mode tembak base ----------
+
+function startBaseAttackMode(base) {
+  baseAttackPayload = base.payload;
+  baseAttackTeam = base.team;
+  $('baseAttackTeam').textContent = base.team;
+  $('baseAttackPanel')?.classList.remove('hidden');
+  setHealingGalleryVisible(false);
+  setHealingStatus(`Base ${base.team} adalah base lawan. Arahkan kamera ke QR base, lalu tekan TEMBAK BASE.`);
+  renderBaseAttackHp();
+  lockBaseTarget();
+  if (baseAttackTickHandle) clearInterval(baseAttackTickHandle);
+  baseAttackTickHandle = setInterval(() => { updateBaseAttackLock(); renderBaseAttackHp(); }, 250);
 }
-function handleHealingPoseSignal(event) {
-  const valid = !!event?.detail?.valid;
-  if (!healingStationPayload || $('healingMenu')?.classList.contains('hidden')) return;
-  healingPoseValid = valid;
-  if (!valid) {
-    if (healingPoseTimer) clearInterval(healingPoseTimer); healingPoseTimer = null; resetHealingPoseProgress();
-    setHealingPoseStatus('Pose tidak terdeteksi. Pertahankan pose healing yang benar.'); return;
+
+function stopBaseAttackMode() {
+  if (baseAttackTickHandle) clearInterval(baseAttackTickHandle);
+  baseAttackTickHandle = null;
+  baseAttackPayload = null;
+  baseAttackTeam = null;
+  baseAttackLockUntil = 0;
+  $('baseAttackPanel')?.classList.add('hidden');
+}
+
+function lockBaseTarget() {
+  baseAttackLockUntil = Date.now() + BASE_LOCK_HOLD_MS;
+  updateBaseAttackLock();
+}
+
+function updateBaseAttackLock() {
+  const lock = $('baseAttackLock');
+  const button = $('baseAttackBtn');
+  if (!lock || !button) return;
+  const locked = Date.now() < baseAttackLockUntil;
+  const base = baseRow(baseAttackTeam);
+  const destroyed = !!base?.destroyed;
+  lock.textContent = destroyed ? `BASE ${baseAttackTeam} SUDAH HANCUR`
+    : locked ? `✓ BASE ${baseAttackTeam} TERKUNCI` : 'ARAHKAN KAMERA KE QR BASE';
+  lock.classList.toggle('locked', locked && !destroyed);
+  button.disabled = !locked || destroyed || baseAttackBusy || playerEliminated || match?.status === 'completed';
+}
+
+function renderBaseAttackHp(hp, maxHp) {
+  const base = baseRow(baseAttackTeam);
+  const value = hp ?? base?.base_health;
+  const max = maxHp ?? base?.base_max_health ?? 300;
+  const fill = $('baseAttackHpFill');
+  const text = $('baseAttackHpText');
+  if (value === undefined || value === null) { if (text) text.textContent = 'HP BASE -'; return; }
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
+  if (text) text.textContent = `HP BASE ${baseAttackTeam}: ${value} / ${max}`;
+}
+
+async function fireAtBase() {
+  if (!baseAttackPayload || baseAttackBusy || !player || !match) return;
+  if (Date.now() >= baseAttackLockUntil) {
+    setHealingStatus('QR base tidak terlihat. Arahkan kamera ke QR base.', true);
+    return;
   }
-  if (healingPoseTimer) return;
-  healingPoseStartedAt = Date.now();
-  setHealingPoseStatus('Pose terdeteksi. Pertahankan selama 5 detik.');
-  healingPoseTimer = setInterval(() => {
-    if (!healingPoseValid) return;
-    const elapsed = (Date.now() - healingPoseStartedAt) / 1000;
-    const pct = Math.min(100, elapsed / HEALING_POSE_HOLD_SECONDS * 100);
-    if ($('healingProgressFill')) $('healingProgressFill').style.width = `${pct}%`;
-    const left = Math.max(0, Math.ceil(HEALING_POSE_HOLD_SECONDS - elapsed));
-    if ($('healingCountdown')) $('healingCountdown').textContent = `PERTAHANKAN POSE · ${left} DETIK`;
-    if (elapsed >= HEALING_POSE_HOLD_SECONDS) { clearInterval(healingPoseTimer); healingPoseTimer = null; completeHealingFromPose(); }
-  }, 100);
+  baseAttackBusy = true;
+  updateBaseAttackLock();
+  try {
+    const result = await api(`/api/matches/${match.id}/base/attack`, {
+      method: 'POST',
+      body: JSON.stringify({ player_id: player.id, qr_payload: baseAttackPayload })
+    });
+    const base = baseRow(result.defender_team_code);
+    if (base) { base.base_health = result.base_health; base.destroyed = result.destroyed; }
+    renderBaseAttackHp(result.base_health, result.base_max_health);
+    setHealingStatus(result.message, false);
+    if (result.match_status === 'completed') {
+      match.status = 'completed';
+      if ($('gameplayStatus')) $('gameplayStatus').textContent = `${result.winner_team_code} WIN`;
+      stopGunDetectionLoop();
+      persistPortalContext('gameplay');
+    }
+    refreshGameplayHealth();
+  } catch (e) {
+    setHealingStatus(e.message || 'Tembakan ke base gagal.', true);
+  } finally {
+    setTimeout(() => { baseAttackBusy = false; updateBaseAttackLock(); }, BASE_FIRE_GAP_MS);
+  }
 }
-window.addEventListener('ops-healing-pose-valid', handleHealingPoseSignal);
+
+$('baseAttackBtn')?.addEventListener('click', fireAtBase);
+
+// ---------- Pose Detection for Heal ----------
+
+function getPoseHealPlayer() {
+  const me = myHealthRow();
+  return {
+    id: player?.id,
+    label: me?.player_number != null ? `#${me.player_number}` : (player?.username || ''),
+    team: me?.team_code || myTeamCode(),
+    hp: me ? Number(me.current_health) : 0,
+    poseHealUsed: poseHealUsedMoves,
+  };
+}
+
+function cekPoseHealAktif() {
+  const me = myHealthRow();
+  if (match?.status === 'completed') return 'Pertandingan sudah selesai';
+  if (playerEliminated || me?.is_eliminated || (me && Number(me.current_health) <= 0)) return 'Kamu sudah gugur';
+  if (baseRow(myTeamCode())?.destroyed) return 'Base tim kamu sudah hancur';
+  return null;
+}
+
+async function poseHealAksi(event) {
+  if (event.type === 'poseHealMulai') {
+    const stop = cekPoseHealAktif();
+    if (stop) return { ok: false, alasan: stop };
+    if (poseHealUsedMoves.includes(event.gerakan)) return { ok: false, alasan: 'Gerakan ini sudah dipakai pada pertandingan ini' };
+    const me = myHealthRow();
+    if (me && Number(me.current_health) >= Number(me.max_health || 100)) {
+      return { ok: false, alasan: 'HP sudah penuh. Heal belum diperlukan.' };
+    }
+    return { ok: true, alasan: '' };
+  }
+  if (event.type === 'poseHealSelesai') {
+    if (!event.berhasil) {
+      return { ok: false, alasan: 'Gerakan gagal. HP tidak bertambah, gerakan masih bisa dicoba lagi.' };
+    }
+    try {
+      const result = await api(`/api/matches/${match.id}/heal`, {
+        method: 'POST',
+        body: JSON.stringify({
+          player_id: player.id,
+          qr_payload: healingStationPayload,
+          pose_verified: true,
+          pose_move: event.gerakan
+        })
+      });
+      if (!poseHealUsedMoves.includes(event.gerakan)) poseHealUsedMoves = [...poseHealUsedMoves, event.gerakan];
+      const me = myHealthRow();
+      if (me) me.current_health = result.current_health;
+      refreshGameplayHealth();
+      return {
+        ok: true,
+        healed: result.healed_amount,
+        alasan: `${result.message || 'Healing berhasil'} HP ${result.current_health}/${result.max_health}.`
+      };
+    } catch (e) {
+      if (/sudah pernah dipakai/i.test(e.message || '') && !poseHealUsedMoves.includes(event.gerakan)) {
+        poseHealUsedMoves = [...poseHealUsedMoves, event.gerakan];
+      }
+      return { ok: false, alasan: e.message || 'Hasil heal gagal disimpan.' };
+    }
+  }
+  return { ok: false, alasan: event.alasan || 'Gerakan dibatalkan' };
+}
+
+async function openPoseHeal(stationPayload) {
+  // Lepas kamera QR (belakang) dulu: panel pose memakai kamera depan
+  const scanner = healingQrScanner; healingQrScanner = null;
+  if (scanner) {
+    try { await scanner.stop(); } catch (_) {}
+    try { scanner.clear(); } catch (_) {}
+  }
+  $('healingQrModal')?.classList.add('hidden');
+  healingStationPayload = stationPayload;
+  try {
+    try {
+      const status = await api(`/api/matches/${match.id}/pose-heal/${player.id}`);
+      poseHealUsedMoves = status.used_moves || [];
+    } catch (e) {
+      console.warn('Status Pose Heal tidak terbaca:', e);
+      poseHealUsedMoves = [];
+    }
+    if (!poseHealCtrl) {
+      const mod = await import('./pose-heal/poseHeal.js');
+      poseHealCtrl = mod.buatPoseHeal({
+        root: $('poseHealPanel'),
+        getPlayer: getPoseHealPlayer,
+        cekAktif: cekPoseHealAktif,
+        aksi: poseHealAksi,
+        onTutup: () => stopHealingQrScanner(true),
+      });
+    }
+    poseHealCtrl.buka(player.id);
+  } catch (e) {
+    console.error(e);
+    $('healingQrModal')?.classList.remove('hidden');
+    setHealingStatus(`Pose Detection gagal dimuat: ${e.message || e}`, true);
+  }
+}
 
 // ==========================================
 // GAMEPLAY SHOOT ACTION (VALIDATED WITH WEAPON + PLATE + TEAM CHECK)
@@ -2058,11 +2619,11 @@ let seenBaseShutdownEventIds = new Set();
 let baseShutdownEventsInitialized = false;
 let baseDefenseNotificationTimer = null;
 
-function showBaseDefenseNotification(attackerTeam) {
+function showBaseDefenseNotification(attackerTeam, custom = null) {
   const panel = $('baseDefenseNotification');
   if (!panel) return;
-  $('baseDefenseNotificationTitle').textContent = 'BASE UNDER ATTACK!';
-  $('baseDefenseNotificationMessage').textContent = `Tim ${attackerTeam} sedang mencoba menonaktifkan base ${window.currentPlayerTeam}. Segera pertahankan base kalian!`;
+  $('baseDefenseNotificationTitle').textContent = custom?.title || 'BASE UNDER ATTACK!';
+  $('baseDefenseNotificationMessage').textContent = custom?.message || `Tim ${attackerTeam} sedang mencoba menonaktifkan base ${window.currentPlayerTeam}. Segera pertahankan base kalian!`;
   panel.classList.remove('hidden');
   panel.classList.add('visible');
   if (baseDefenseNotificationTimer) clearTimeout(baseDefenseNotificationTimer);
@@ -2083,6 +2644,23 @@ async function pollBaseShutdownNotifications() {
     events.slice().reverse().forEach(event => {
       if (!event.id || seenBaseShutdownEventIds.has(event.id)) return;
       seenBaseShutdownEventIds.add(event.id);
+      if (event.event_type === 'base_damage' || event.event_type === 'base_destroyed') {
+        const data = event.event_data || {};
+        const defender = String(data.defender_team_code || '').toUpperCase();
+        const attacker = String(data.attacker_team_code || 'LAWAN').toUpperCase();
+        if (defender === ownTeam) {
+          showBaseDefenseNotification(attacker, event.event_type === 'base_destroyed'
+            ? { title: 'BASE HANCUR!', message: `Base ${ownTeam} dihancurkan Tim ${attacker}. Tim kamu kalah.` }
+            : { title: 'BASE DISERANG!', message: `Tim ${attacker} menembak base ${ownTeam}. Sisa HP base: ${data.base_health ?? '-'}.` });
+        }
+        if (event.event_type === 'base_destroyed' && data.winner_team_code) {
+          if ($('gameplayStatus')) $('gameplayStatus').textContent = `${data.winner_team_code} WIN`;
+          if (match) match.status = 'completed';
+          stopGunDetectionLoop();
+          persistPortalContext('gameplay');
+        }
+        return;
+      }
       if (event.event_type === 'base_shutdown_success') {
         const winTeam = event.event_data?.attacker_team_code || '';
         if ($('gameplayStatus')) $('gameplayStatus').textContent = `${winTeam} WIN`;
@@ -2205,7 +2783,7 @@ async function startBaseShutdownScanner() {
   baseShutdownRestartGameplayCamera = !!cameraStream;
   if (cameraStream) stopGameplayCamera();
   try {
-    baseShutdownScanner = new Html5Qrcode('baseShutdownReader', { verbose: false, formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE] });
+    baseShutdownScanner = new Html5Qrcode('baseShutdownReader', qrScannerOptions());
     await baseShutdownScanner.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: (w, h) => { const n = Math.max(160, Math.min(260, Math.floor(Math.min(w, h) * 0.72))); return { width: n, height: n }; }, aspectRatio: 1 },

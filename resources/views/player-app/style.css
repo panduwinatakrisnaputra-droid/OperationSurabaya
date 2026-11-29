@@ -1429,3 +1429,63 @@
 #gameplayPanel.menu-open .gameplay-controls { visibility: hidden; }
 #gameplayPanel .gameplay-action-stack { gap: 4px; }
 #gameplayPanel .gameplay-action-stack button { min-height: 30px; padding: 4px 10px; }
+
+/* ── SCAN BASE: mode tembak base (Base HP, digabung dari "simulasi ai") ── */
+.base-attack-panel { margin: 14px 0; padding: 16px; border: 1px solid rgba(255,107,107,.45); border-radius: 12px; background: rgba(90,22,22,.28); color: #ffecec; display: grid; gap: 8px; }
+.base-attack-panel strong { letter-spacing: .08em; font-size: .85rem; }
+.base-attack-hp { height: 10px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.12); }
+.base-attack-hp div { width: 100%; height: 100%; background: #ff6b6b; transition: width .25s; }
+#baseAttackHpText { font: 11px 'DM Mono', monospace; color: #ffc9c9; }
+.base-attack-lock { font: 10px 'DM Mono', monospace; letter-spacing: 1px; color: #8493a2; }
+.base-attack-lock.locked { color: #c7f36b; }
+.base-attack-button { width: 100%; padding: 14px; border: 0; background: #ff5c5c; color: #210404; font: 700 12px 'DM Mono', monospace; letter-spacing: 1.5px; cursor: pointer; }
+.base-attack-button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ── ZOOM KAMERA SCANNER QR (dari "simulasi ai") ── */
+.qr-zoom { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font: 10px 'DM Mono', monospace; letter-spacing: 1px; color: #c7f36b; }
+.qr-zoom-range { flex: 1; min-width: 90px; accent-color: #c7f36b; }
+.qr-zoom-btn { width: 32px; height: 32px; flex: none; background: #0a1118; border: 1px solid #314253; color: #edf2f5; font: 700 16px Inter, Arial, sans-serif; cursor: pointer; }
+.qr-zoom-val { min-width: 42px; text-align: right; color: #edf2f5; font-variant-numeric: tabular-nums; }
+.qr-zoom-note { color: #8493a2; letter-spacing: 0; line-height: 1.5; }
+
+/* ===== Kunci QR 1,8 detik (lock hold) — semua scanner QR ===== */
+#weaponQrReader, #ghostQrReader, #healingQrReader, #baseShutdownReader { position: relative; }
+.qr-locked { outline: 3px solid #00ff88; outline-offset: -3px; box-shadow: 0 0 18px rgba(0, 255, 136, .45); }
+.qr-lock {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5;
+  padding: 6px 10px; border-radius: 8px; text-align: center;
+  font: 700 12px/1.3 'DM Mono', monospace; letter-spacing: .04em; color: #00170c;
+  background: rgba(0, 255, 136, .92); pointer-events: none;
+}
+
+/* ===== Keterangan zoom scanner QR: lebih jelas ===== */
+.qr-zoom .qr-zoom-note { font-size: 11px; color: #c9d4de; }
+.qr-zoom .qr-zoom-unsupported {
+  display: block; width: 100%; padding: 6px 9px;
+  border: 1px dashed #6b7c8c; background: rgba(255, 210, 74, .07); color: #ffd24a;
+}
+
+/* ===== ZOOM KAMERA TEMBAK (kiri bawah, seberang tombol FIRE) ===== */
+#gameplayPanel .game-zoom {
+  position: absolute; z-index: 40; margin: 0;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(330px, calc(100% - 130px));
+  padding: 6px 9px; gap: 6px;
+  background: rgba(5, 10, 8, .72); border: 1px solid rgba(199, 243, 107, .45);
+  backdrop-filter: blur(3px);
+}
+#gameplayPanel .game-zoom .qr-zoom-range { min-width: 60px; }
+#gameplayPanel .game-zoom .qr-zoom-btn { width: 30px; height: 30px; }
+#gameplayPanel .game-zoom .qr-zoom-val { min-width: 36px; }
+#gameplayPanel .game-zoom-mode { flex: none; padding: 2px 5px; font: 700 9px 'DM Mono', monospace; letter-spacing: .5px; border: 1px solid currentColor; }
+#gameplayPanel .game-zoom[data-mode="hardware"] .game-zoom-mode { color: #00ff88; }
+#gameplayPanel .game-zoom[data-mode="digital"] .game-zoom-mode { color: #ffd24a; }
+#gameplayPanel.menu-open .game-zoom { visibility: hidden; }
+#gameplayCamera { transition: transform .12s ease-out; }
+@media (max-width: 420px) {
+  #gameplayPanel .game-zoom .qr-zoom-label { display: none; }
+  #gameplayPanel .game-zoom { padding: 5px 6px; gap: 4px; width: calc(100% - 120px); }
+  #gameplayPanel .game-zoom .qr-zoom-range { min-width: 36px; }
+  #gameplayPanel .game-zoom .qr-zoom-btn { width: 26px; height: 26px; }
+}
