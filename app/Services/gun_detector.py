@@ -15,7 +15,7 @@ CFG_PATH = MODEL_DIR / "yolov4-tiny-obj.cfg"
 WEIGHTS_PATH = MODEL_DIR / "yolov4-tiny-obj_best.weights"
 NAMES_PATH = MODEL_DIR / "obj.names"
 
-TARGET_CLASS = "cardboard_gun_phone"
+TARGET_CLASSES = {"cardboard_gun", "cardboard_gun_phone"}
 CONF_THRESHOLD = 0.30
 NMS_THRESHOLD = 0.4
 
@@ -84,7 +84,7 @@ def detect_gun(frame):
     best_hit = None  # deteksi tertinggi yang dikenai crosshair
     for cid, sc, box in zip(np.array(class_ids).flatten(), np.array(scores).flatten(), boxes):
         name = _names[int(cid)] if int(cid) < len(_names) else str(int(cid))
-        if name != TARGET_CLASS:
+        if name not in TARGET_CLASSES:
             continue
         x, y, bw, bh = [int(v) for v in box]
         norm = {"x": x / w, "y": y / h, "w": bw / w, "h": bh / h}
