@@ -872,6 +872,43 @@
         </div>
 
       </div>
+      
+      <!-- IN-GAME TACTICAL STT & CHAT HUD (MUNCUL SAAT GAME DIMULAI) -->
+      <div id="gameplayCommsHud" class="gameplay-comms-hud">
+        <div class="gameplay-comms-head">
+          <span id="gameplayCommsTeamBadge" class="gameplay-comms-badge">TEAM RADIO</span>
+          <span id="gameplayCommsSttPreview" class="gameplay-comms-preview">Siap untuk komunikasi tim...</span>
+        </div>
+
+        <div id="gameplayCommsChatBox" class="gameplay-comms-feed"></div>
+
+        <div class="gameplay-comms-controls">
+          <button
+            type="button"
+            id="gameplaySttBtn"
+            class="gameplay-stt-btn"
+            title="Mulai / Hentikan AI Speech-to-Text"
+          >
+            🤖🎙️ STT
+          </button>
+
+          <input
+            type="text"
+            id="gameplayChatInput"
+            maxlength="1000"
+            placeholder="Pesan suara / teks ke tim..."
+            autocomplete="off"
+          >
+
+          <button
+            type="button"
+            id="gameplaySendBtn"
+            class="gameplay-send-btn"
+          >
+            KIRIM ↗
+          </button>
+        </div>
+      </div>
 
       <!-- GAMEPLAY CONTROLS -->
       <div class="gameplay-controls">
@@ -1142,25 +1179,21 @@
     <!-- ================================== -->
     <!-- TACTICAL COMMS / SQUAD AI RADIO -->
     <!-- ================================== -->
-
     <section
       id="commsPlayerPanel"
       class="panel hidden"
       style="margin-top:18px;"
     >
-
       <div
         class="section-head"
         style="display:flex;justify-content:space-between;align-items:center;gap:12px;"
       >
-
         <div>
           <p class="eyebrow">TACTICAL COMMS / SQUAD AI RADIO</p>
           <h2>Team AI Speech-to-Text</h2>
         </div>
 
         <div class="comms-header-actions">
-
           <span
             id="commsPlayerSquadCapacity"
             style="font:700 11px 'DM Mono',monospace;color:#c7f36b;border:1px solid rgba(199,243,107,0.35);padding:4px 10px;background:rgba(10,16,23,0.8);"
@@ -1176,22 +1209,18 @@
           >
             MINIMIZE
           </button>
-
         </div>
-
       </div>
 
       <div class="comms-collapsible-body">
-
         <p class="hint" id="commsPlayerStatus">
           Menyinkronkan saluran radio tim...
         </p>
 
-        <!-- TEAM RADIO -->
+        <!-- TEAM RADIO & AI SPEECH-TO-TEXT TRIGGER -->
         <div
           style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border:1px solid rgba(199,243,107,0.35);background:rgba(10,16,23,0.8);margin-top:10px;margin-bottom:10px;"
         >
-
           <div>
             <strong
               id="commsPlayerTeamTag"
@@ -1199,7 +1228,6 @@
             >
               ROOM · TIM
             </strong>
-
             <small style="opacity:0.75;font-size:11px;">
               🔊 Siaran suara Command Center selalu aktif (tidak dapat di-mute)
             </small>
@@ -1210,9 +1238,8 @@
             class="btn primary"
             id="commsPlayerSttBtn"
           >
-            🤖🎙️ MULAI AI SPEECH-TO-TEXT
+            🤖🎤 MULAI AI SPEECH-TO-TEXT
           </button>
-
         </div>
 
         <!-- TEAM SUMMARY -->
@@ -1227,22 +1254,32 @@
           style="margin-bottom:8px;"
         ></div>
 
-        <!-- SPEECH PREVIEW -->
-        <p
-          id="commsPlayerSttPreview"
-          class="hint"
-          style="min-height:18px;color:#c7f36b;margin-bottom:6px;"
-        ></p>
+        <!-- SPEECH PREVIEW (LIVE STT TRANSCRIPT) -->
+        <div
+          id="commsPlayerSttBar"
+          style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px dashed rgba(199,243,107,0.35);background:rgba(10,16,23,0.65);margin-bottom:6px;"
+        >
+          <span
+            style="font:700 10px 'DM Mono',monospace;color:#c7f36b;background:rgba(199,243,107,0.12);padding:2px 6px;white-space:nowrap;"
+          >
+            LIVE STT
+          </span>
+          <p
+            id="commsPlayerSttPreview"
+            class="hint"
+            style="flex:1;margin:0;min-height:16px;color:#c7f36b;font-size:11px;"
+          ></p>
+        </div>
 
-        <!-- CHAT BOX -->
+        <!-- TEXT BOX PESAN SESAMA TIM -->
         <div
           id="commsPlayerChatBox"
-          style="height:190px;overflow-y:auto;border:1px solid rgba(255,255,255,0.12);background:rgba(10,16,23,0.8);padding:8px;margin-bottom:8px;"
+          aria-label="Kotak pesan sesama tim"
+          style="height:190px;overflow-y:auto;border:1px solid rgba(255,255,255,0.12);background:rgba(10,16,23,0.85);padding:8px;margin-bottom:8px;"
         ></div>
 
         <!-- CHAT INPUT -->
         <div style="display:flex;gap:8px;">
-
           <input
             id="commsPlayerChatInput"
             maxlength="1000"
@@ -1257,11 +1294,8 @@
           >
             KIRIM <b>↗</b>
           </button>
-
         </div>
-
       </div>
-
     </section>
 
     <!-- ================================== -->
