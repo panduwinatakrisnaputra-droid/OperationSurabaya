@@ -21,7 +21,7 @@ from app.Models.match import (
 WEAPON_DAMAGE_BY_LEVEL = {1: 10, 2: 15, 3: 20, 4: 25}
 
 SHOOT_COOLDOWN_SECONDS = 1.0
-_last_shot_at = {}  # player_id -> monotonic time tembakan terakhir
+_last_shot_at = {}  # (match_id, player_id) -> monotonic time tembakan terakhir
 
 # ==========================================
 # BASE HP + POSE HEAL + ROVER (digabung dari "simulasi ai")
@@ -183,26 +183,30 @@ def _complete_match_if_one_team_alive(match_id: str):
 _detect_frame_counter = 0
 
 def _run_gun_detection(image_b64):
-    """Jalankan YOLO senjata + deteksi plat tim & nomor pada frame base64."""
+    """Deteksi plat tim dan nomor pemain saja. Deteksi senjata bukan syarat tembakan."""
     from app.Services import gun_detector, plat_service
 
     frame = gun_detector.decode_image(image_b64)
     if frame is None:
         raise HTTPException(status_code=400, detail="Gambar tidak valid")
     try:
-        gun_result = gun_detector.detect_gun(frame)
-    except RuntimeError as error:
-        print("GUN DETECTOR ERROR:", repr(error))
-        raise HTTPException(status_code=503, detail=str(error))
-
-    try:
         plat_result = plat_service.detect_plates(frame)
+    except RuntimeError as error:
+        print("PLAT DETECTOR ERROR:", repr(error))
+        raise HTTPException(status_code=503, detail=str(error))
     except Exception as error:
         print("PLAT DETECTOR ERROR:", repr(error))
-        plat_result = {"detected": False, "plates": [], "target_plate": None}
+        raise HTTPException(status_code=500, detail="Gagal memproses deteksi plat")
 
+    target = plat_result.get("target_plate")
+    confidence = 0.0
+    if target:
+        confidence = (float(target.get("confidence_tim") or 0) + float(target.get("confidence_nomor") or 0)) / 2
     return {
-        **gun_result,
+        "detected": bool(target),
+        "on_target": bool(target),
+        "confidence": confidence,
+        "box": target.get("box") if target else None,
         "plat": plat_result,
     }
 
@@ -246,7 +250,7 @@ def _find_target_by_plate(match_id: str, target_plate: dict):
 
   for m in members:
     pid = m["player_id"]
-    if number_map.get(pid) == target_number and (
+    if number_map.get(pid) is not None and target_number is not None and int(number_map.get(pid)) == int(target_number) and (
         team_map.get(m.get("team_id")) == target_team_code
     ):
       return pid
@@ -867,7 +871,7 @@ def attack_base(match_id: str, data: BaseAttackRequest):
         else:
             raise HTTPException(status_code=409, detail="Base sedang diserang banyak pemain, coba lagi")
 
-        _last_shot_at[data.player_id] = now
+        _last_shot_at[cooldown_key] = now
         destroyed = new_hp <= 0
 
         supabase.table("game_events").insert({
@@ -989,55 +993,40 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
     weapon_level = int(member.get("weapon_level") or 1)
     weapon_damage = WEAPON_DAMAGE_BY_LEVEL.get(weapon_level, 10)
 
-    # Tembakan hanya sah bila pistol kardus musuh terdeteksi pada frame kamera.
-    if not data.image:
-      raise HTTPException(
-          status_code=400, detail="Frame kamera diperlukan untuk menembak"
-      )
-
+    # Plat adalah identitas target. Gun/pistol tidak pernah menjadi prasyarat tembakan.
     now = time.monotonic()
-    if now - _last_shot_at.get(data.player_id, 0) < SHOOT_COOLDOWN_SECONDS:
+    cooldown_key = (match_id, data.player_id)
+    if now - _last_shot_at.get(cooldown_key, 0) < SHOOT_COOLDOWN_SECONDS:
       raise HTTPException(status_code=429, detail="Senjata sedang cooldown")
-
-    from app.Services import gun_detector
-
-    frame = gun_detector.decode_image(data.image)
-    if frame is None:
-      raise HTTPException(status_code=400, detail="Gambar tidak valid")
-    try:
-      detection = gun_detector.detect_gun(frame)
-    except RuntimeError as error:
-      raise HTTPException(status_code=503, detail=str(error))
-
-    if not detection["detected"]:
-      raise HTTPException(
-          status_code=400,
-          detail="Musuh tidak terdeteksi (pistol kardus tidak terlihat)",
-      )
 
     target_plate = None
     target_player_id = data.target_player_id
+    detection = {"detected": bool(target_player_id), "confidence": 0.0}
+
+    # Bila frame disertakan, coba baca plat. Jika satu-dua frame gagal terbaca,
+    # target_player_id hasil deteksi stabil di client tetap dipakai agar tidak miss.
+    if data.image:
+      from app.Services import gun_detector, plat_service
+      frame = gun_detector.decode_image(data.image)
+      if frame is None:
+        raise HTTPException(status_code=400, detail="Gambar tidak valid")
+      try:
+        plat_res = plat_service.detect_plates(frame)
+        target_plate = plat_res.get("target_plate")
+        if target_plate:
+          detected_target_id = _find_target_by_plate(match_id, target_plate)
+          if detected_target_id:
+            target_player_id = detected_target_id
+          detection = {
+              "detected": True,
+              "confidence": (float(target_plate.get("confidence_tim") or 0) + float(target_plate.get("confidence_nomor") or 0)) / 2,
+          }
+      except Exception as error:
+        # Gunakan target hasil deteksi frame sebelumnya bila tersedia.
+        print("SHOOT PLATE RECHECK WARNING:", repr(error))
 
     if not target_player_id:
-      from app.Services import plat_service
-
-      plat_res = plat_service.detect_plates(frame)
-      target_plate = plat_res.get("target_plate")
-      if not target_plate:
-        raise HTTPException(
-            status_code=400,
-            detail="Plat tim & nomor pemain musuh tidak terbaca kamera",
-        )
-      target_player_id = _find_target_by_plate(match_id, target_plate)
-      if not target_player_id:
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                "Pemain Tim"
-                f" {str(target_plate.get('team_code', '')).upper()}"
-                f" #{target_plate['nomor']} tidak ditemukan di room"
-            ),
-        )
+      raise HTTPException(status_code=400, detail="Plat target belum terdeteksi. Arahkan kamera ke plat musuh.")
       
     if target_player_id == data.player_id:
       raise HTTPException(
@@ -1064,7 +1053,7 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
     if target.get("is_eliminated"):
       raise HTTPException(status_code=400, detail="Target sudah tereliminasi")
 
-    _last_shot_at[data.player_id] = now
+    _last_shot_at[cooldown_key] = now
 
     names = {}
     names_response = (
@@ -1109,7 +1098,7 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
                 "damage_applied": damage_applied,
                 "target_health": health_result.get("current_health"),
                 "target_eliminated": health_result.get("is_eliminated", False),
-                "detection_confidence": detection["confidence"],
+                "detection_confidence": detection.get("confidence", 0),
                 "plat_detected": target_plate,
             },
         })

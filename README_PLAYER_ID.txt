@@ -1,19 +1,10 @@
-PLAYER ID UPDATE - OPERATION: SURABAYA
+PLAYER ID OPERATION:SURABAYA
 
-Perubahan:
-- Register kini mewajibkan Player ID numerik 1-999.
-- Player ID harus unik secara global.
-- Player ID disimpan di public.players.player_number.
-- Data login wajah, daftar pemain, dan roster pertandingan menyertakan player_number.
+Setiap tim memiliki slot Player ID 1 sampai 10.
+- Red dapat memakai ID 1-10.
+- Blue dapat memakai ID 1-10.
+- Red 01 dan Blue 01 boleh digunakan bersamaan.
+- Dua pemain dalam tim yang sama tidak boleh memakai nomor ID yang sama pada match yang sama.
+- Nomor ID dapat digunakan kembali pada match berikutnya.
 
-LANGKAH WAJIB SEBELUM MENJALANKAN BACKEND:
-1. Buka Supabase SQL Editor.
-2. Jalankan player_number_migration.sql satu kali.
-3. Restart backend FastAPI.
-4. Coba registrasi pemain baru dengan nomor yang belum digunakan.
-5. Coba nomor yang sama pada akun lain; sistem harus menolak dengan HTTP 409.
-
-CATATAN:
-- Akun lama tetap dipertahankan, tetapi player_number-nya NULL sampai diberi nomor.
-- File .env tidak disertakan di ZIP. Salin .env milik sendiri ke folder project.
-- Player ID merupakan identitas akun; warna RED/BLUE tetap ditentukan saat pemain bergabung ke room.
+Jalankan player_id_team_scope_migration.sql di Supabase SQL Editor sebelum menjalankan backend versi revisi.

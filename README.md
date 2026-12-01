@@ -204,3 +204,14 @@ Digabung dari proyek simulasi (simulasi ai).
 - **Balik kamera depan / belakang:** tombol ⇄ di layar tembak (di atas panel ZOOM) dan di bawah kamera setiap scanner QR; hanya muncul bila perangkat punya ≥ 2 kamera. Pilihan diingat per bagian (`ops_game_facing`, `ops_qr_facing`). Panel Pose Heal punya tombol balik sendiri (default kamera depan).
 - **Penilaian Pose Heal:** setelah gerakan terdeteksi HIJAU, pemain harus mengumpulkan **6 dtk gerakan benar (kumulatif, tidak harus berturut-turut) dalam jendela 10 dtk** → langsung lulus (+10 HP) begitu 6 dtk tercapai; bila 10 dtk habis → gagal, boleh dicoba lagi. Atur di `pose-heal/config.js` (`POSE_BENAR_MS`, `POSE_GERAK_MS`).
 - Model pose dilatih ulang oleh kelompok pose? Jalankan `python ekspor_web.py` di proyek pose, lalu salin ulang folder `web/model/` ke `pose-heal/proyek_militer_pose/web/model/`.
+
+## Revisi Player ID per Tim (Red/Blue)
+
+Sebelum menjalankan versi revisi, jalankan `player_id_team_scope_migration.sql` di Supabase SQL Editor. Player ID 1–10 sekarang boleh dipakai satu kali oleh tim Red dan satu kali oleh tim Blue dalam match yang sama. Nomor yang sama tidak boleh dipakai dua pemain pada tim yang sama. Nomor dapat digunakan kembali pada match lain.
+
+## Revisi Deteksi dan Gameplay
+
+- Sistem tembakan menggunakan deteksi plat tim + nomor pemain sebagai identitas target. Deteksi pistol/gun tidak menjadi syarat hit.
+- Frontend menggunakan endpoint `/detect-plate`. Endpoint lama `/detect-gun` tetap tersedia sebagai alias kompatibilitas, tetapi hasilnya sekarang berasal dari deteksi plat.
+- Event Ghost Mode/Rover, hit/kill, dan serangan base ditampilkan pada Event Log gameplay.
+- Panel komunikasi gameplay memakai chat di kiri dan Event Log di kanan; tombol mikrofon dibuat ringkas.

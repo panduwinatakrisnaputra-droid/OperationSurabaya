@@ -1637,3 +1637,99 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.72; }
 }
+
+/* OPERATION SURABAYA — compact tactical communication + event log */
+.gameplay-comms-layout {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.9fr);
+  gap: 12px;
+  align-items: stretch;
+  width: 100%;
+}
+.gameplay-chat-panel, .gameplay-event-panel {
+  min-width: 0;
+  border: 1px solid var(--line, #263342);
+  background: rgba(9, 15, 22, .96);
+  padding: 10px;
+}
+.gameplay-chat-panel { display: flex; flex-direction: column; }
+.gameplay-comms-layout .gameplay-comms-feed {
+  height: 148px;
+  min-height: 110px;
+  overflow-y: auto;
+  border: 1px solid rgba(255,255,255,.09);
+  background: rgba(4, 9, 14, .75);
+  margin: 8px 0;
+}
+.gameplay-comms-layout .gameplay-comms-controls { display: flex; gap: 7px; align-items: center; }
+.gameplay-comms-layout .gameplay-stt-btn {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 38px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+}
+.gameplay-comms-layout .gameplay-comms-controls input { min-width: 0; flex: 1; }
+.gameplay-event-heading {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 8px; padding: 2px 1px 9px; border-bottom: 1px solid var(--line, #263342);
+  font: 700 11px 'DM Mono', monospace; letter-spacing: .8px; color: #c7f36b;
+}
+.gameplay-event-heading small { color: #8493a2; font-size: 9px; }
+.gameplay-event-feed { height: 204px; overflow-y: auto; padding-top: 5px; }
+.gameplay-event-item {
+  display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 7px;
+  padding: 7px 5px; border-bottom: 1px solid rgba(255,255,255,.06);
+  font: 10px/1.45 'DM Mono', monospace; color: #dce5ec;
+}
+.gameplay-event-item time { color: #7f91a2; font-size: 9px; }
+.gameplay-event-item.event-danger span { color: #ff777d; }
+.gameplay-event-item.event-warning span { color: #ffc45e; }
+.gameplay-event-item.event-special span { color: #c7f36b; }
+.gameplay-event-item.event-combat span { color: #8ecbff; }
+.gameplay-event-empty { color: #7f91a2; font: 10px 'DM Mono', monospace; text-align: center; padding: 25px 8px; }
+@media (max-width: 760px) {
+  .gameplay-comms-layout { grid-template-columns: 1fr; }
+  .gameplay-event-feed { height: 145px; }
+}
+
+.gameplay-toast {
+  position: absolute; z-index: 80; top: 76px; left: 50%; transform: translateX(-50%);
+  width: min(520px, calc(100% - 28px)); padding: 12px 15px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: rgba(11, 20, 29, .97); border: 1px solid #c7f36b;
+  box-shadow: 0 12px 35px rgba(0,0,0,.38); color: #edf2f5;
+}
+.gameplay-toast.hidden { display: none !important; }
+.gameplay-toast-title { color: #c7f36b; font: 800 12px 'DM Mono', monospace; letter-spacing: .8px; }
+.gameplay-toast-message { color: #cbd5df; font-size: 12px; line-height: 1.45; }
+.gameplay-toast.toast-warning { border-color: #fbbf24; }
+.gameplay-toast.toast-warning .gameplay-toast-title { color: #fbbf24; }
+.gameplay-toast.toast-danger { border-color: #fb7185; }
+.gameplay-toast.toast-danger .gameplay-toast-title { color: #fb7185; }
+/* Full-width HUD so chat and event log sit side-by-side without covering the whole arena. */
+.gameplay-comms-hud.gameplay-comms-layout {
+  max-width: none;
+  width: auto;
+  max-height: 270px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(250px, .85fr);
+  padding: 8px;
+  gap: 8px;
+}
+.gameplay-comms-layout .gameplay-chat-panel,
+.gameplay-comms-layout .gameplay-event-panel { padding: 8px; }
+.gameplay-comms-layout .gameplay-comms-feed { height: 105px; min-height: 80px; }
+.gameplay-comms-layout .gameplay-event-feed { height: 160px; }
+@media (max-width: 760px) {
+  .gameplay-comms-hud.gameplay-comms-layout {
+    max-height: 310px;
+    grid-template-columns: 1fr;
+    bottom: 82px;
+  }
+  .gameplay-comms-layout .gameplay-comms-feed { height: 75px; min-height: 65px; }
+  .gameplay-comms-layout .gameplay-event-feed { height: 90px; }
+}

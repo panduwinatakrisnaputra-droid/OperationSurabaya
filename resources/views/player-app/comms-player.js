@@ -235,8 +235,9 @@
 
     const gameBtn = $('gameplaySttBtn');
     if (gameBtn) {
-      gameBtn.textContent = active ? '⏹️ STOP' : '🤖🎙️ STT';
+      gameBtn.textContent = active ? '⏹' : '🎙';
       gameBtn.classList.toggle('is-recording', active);
+      gameBtn.title = active ? 'Hentikan mikrofon' : 'Aktifkan mikrofon';
     }
   }
 

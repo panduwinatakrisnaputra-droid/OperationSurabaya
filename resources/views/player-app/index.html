@@ -138,7 +138,7 @@
               id="playerNumber"
               type="number"
               min="1"
-              max="999"
+              max="10"
               step="1"
               inputmode="numeric"
               placeholder="Contoh: 12"
@@ -147,7 +147,7 @@
             >
 
             <p class="hint">
-              Gunakan nomor 1–999. Setiap pemain harus memiliki Player ID yang berbeda.
+              Gunakan Player ID 1–10. Nomor yang sama boleh dipakai oleh tim Red dan Blue, tetapi tidak boleh ganda dalam tim yang sama pada satu match.
             </p>
 
             <label for="playerName">USERNAME</label>
@@ -497,7 +497,7 @@
 
         <!-- ENEMY DETECTION -->
         <div id="gunBox" class="gun-box hidden">
-          <span id="gunBoxLabel">ENEMY</span>
+          <span id="gunBoxLabel">PLAYER PLATE</span>
         </div>
 
         <div class="target-picker" hidden>
@@ -874,40 +874,23 @@
       </div>
       
       <!-- IN-GAME TACTICAL STT & CHAT HUD (MUNCUL SAAT GAME DIMULAI) -->
-      <div id="gameplayCommsHud" class="gameplay-comms-hud">
-        <div class="gameplay-comms-head">
-          <span id="gameplayCommsTeamBadge" class="gameplay-comms-badge">TEAM RADIO</span>
-          <span id="gameplayCommsSttPreview" class="gameplay-comms-preview">Siap untuk komunikasi tim...</span>
-        </div>
-
-        <div id="gameplayCommsChatBox" class="gameplay-comms-feed"></div>
-
-        <div class="gameplay-comms-controls">
-          <button
-            type="button"
-            id="gameplaySttBtn"
-            class="gameplay-stt-btn"
-            title="Mulai / Hentikan AI Speech-to-Text"
-          >
-            🤖🎙️ STT
-          </button>
-
-          <input
-            type="text"
-            id="gameplayChatInput"
-            maxlength="1000"
-            placeholder="Pesan suara / teks ke tim..."
-            autocomplete="off"
-          >
-
-          <button
-            type="button"
-            id="gameplaySendBtn"
-            class="gameplay-send-btn"
-          >
-            KIRIM ↗
-          </button>
-        </div>
+      <div id="gameplayCommsHud" class="gameplay-comms-hud gameplay-comms-layout">
+        <section class="gameplay-chat-panel">
+          <div class="gameplay-comms-head">
+            <span id="gameplayCommsTeamBadge" class="gameplay-comms-badge">TEAM CHAT</span>
+            <span id="gameplayCommsSttPreview" class="gameplay-comms-preview">Siap untuk komunikasi tim...</span>
+          </div>
+          <div id="gameplayCommsChatBox" class="gameplay-comms-feed"></div>
+          <div class="gameplay-comms-controls">
+            <button type="button" id="gameplaySttBtn" class="gameplay-stt-btn" title="Aktifkan mikrofon" aria-label="Aktifkan mikrofon">🎙</button>
+            <input type="text" id="gameplayChatInput" maxlength="1000" placeholder="Ketik pesan ke tim..." autocomplete="off">
+            <button type="button" id="gameplaySendBtn" class="gameplay-send-btn">KIRIM ↗</button>
+          </div>
+        </section>
+        <aside class="gameplay-event-panel">
+          <div class="gameplay-event-heading"><span>LIVE EVENT LOG</span><small>REAL TIME</small></div>
+          <div id="gameplayEventLog" class="gameplay-event-feed" aria-live="polite"><p class="gameplay-event-empty">Menunggu aktivitas pertandingan...</p></div>
+        </aside>
       </div>
 
       <!-- GAMEPLAY CONTROLS -->

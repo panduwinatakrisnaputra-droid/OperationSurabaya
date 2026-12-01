@@ -63,6 +63,11 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
 def get_pose_heal_status(match_id: str, player_id: str):
     return gameplay_controller.get_pose_heal_status(match_id, player_id)
 
+@router.post("/{match_id}/detect-plate")
+def detect_plate(match_id: str, data: GunDetectRequest):
+    return gameplay_controller.detect_gun(match_id, data)
+
+# Legacy alias: route lama tetap aktif agar integrasi versi sebelumnya tidak rusak.
 @router.post("/{match_id}/detect-gun")
 def detect_gun(match_id: str, data: GunDetectRequest):
     return gameplay_controller.detect_gun(match_id, data)

@@ -189,9 +189,21 @@ def select_team(match_id: str, selection: TeamSelection):
         team_res = supabase.table("teams").select("id,team_code,team_name,team_color").eq("team_code", selection.team_code).limit(1).execute()
         if not team_res.data: raise HTTPException(404, "Tim tidak ditemukan")
         team = team_res.data[0]
+        selected_number = int(player_res.data[0].get("player_number") or 0)
+        if not 1 <= selected_number <= 10:
+            raise HTTPException(400, "Player ID pemain harus berada pada rentang 1 sampai 10")
         config_res = supabase.table("match_teams").select("capacity").eq("match_id", match_id).eq("team_id", team["id"]).limit(1).execute()
         if not config_res.data: raise HTTPException(400, "Tim ini tidak tersedia pada room tersebut")
         capacity = int(config_res.data[0]["capacity"])
+        # Slot plat 1-10 bersifat unik per tim per match; Red 01 dan Blue 01 sah.
+        roster_res = supabase.table("match_players").select("player_id,team_id").eq("match_id", match_id).eq("team_id", team["id"]).execute()
+        roster_ids = [row.get("player_id") for row in (roster_res.data or []) if row.get("player_id") != selection.player_id]
+        if roster_ids:
+            roster_players = supabase.table("players").select("id,player_number").in_("id", roster_ids).execute().data or []
+            used_numbers = {int(row["player_number"]) for row in roster_players if row.get("player_number") is not None}
+            selected_number = int(player_res.data[0].get("player_number") or 0)
+            if selected_number in used_numbers:
+                raise HTTPException(409, f"Player ID {selected_number:02d} sudah digunakan di tim {team['team_name']}. Pilih slot lain.")
         existing_res = supabase.table("match_players").select("id,team_id").eq("match_id", match_id).eq("player_id", selection.player_id).limit(1).execute()
         existing = existing_res.data[0] if existing_res.data else None
         try:
@@ -202,6 +214,8 @@ def select_team(match_id: str, selection: TeamSelection):
             if "tidak tersedia" in message.lower(): raise HTTPException(400, "Tim ini tidak tersedia pada room tersebut")
             if "tidak menerima pemain" in message.lower(): raise HTTPException(400, "Pertandingan sudah tidak menerima pemain")
             if "tidak ditemukan" in message.lower(): raise HTTPException(404, "Pertandingan tidak ditemukan")
+            if "23505" in message or "uq_match_team_player_number" in message:
+                raise HTTPException(409, f"Player ID {selected_number:02d} sudah digunakan di tim {team['team_name']}. Pilih slot lain.")
             raise
         result = supabase.table("match_players").select("*").eq("match_id",match_id).eq("player_id",selection.player_id).limit(1).execute()
         return {"success":True,"message":f"Berhasil bergabung ke {team['team_name']}","match_id":match_id,"player":player_res.data[0],"team":team,"data":result.data}

@@ -597,86 +597,46 @@ function renderGunDetectionOverlay(detection) {
   const labelEl = $('gunBoxLabel');
   const statusEl = $('gunStatus');
   const crosshairEl = $('crosshair');
-  const { plateBox, plateLabel } = getOrCreatePlateBox();
-
   const targetPlate = detection?.plat?.target_plate || null;
   const relation = detection?.relation || 'unknown';
-  const gunDetected = Boolean(detection && detection.detected && detection.box);
   const isTeammate = relation === 'teammate';
-  const isReadyToFire = Boolean(gunDetected && targetPlate && !isTeammate);
+  const isReadyToFire = Boolean(targetPlate && !isTeammate);
 
   if (targetPlate && !isTeammate && $('targetSelect')) {
-    const matchedEnemy = (latestMatchPlayers || []).find(
-      (p) =>
-        String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() &&
-        Number(p.player_number) === Number(targetPlate.nomor) &&
-        !p.is_eliminated &&
-        Number(p.current_health ?? 100) > 0
+    const matchedEnemy = (latestMatchPlayers || []).find((p) =>
+      String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() &&
+      Number(p.player_number) === Number(targetPlate.nomor) &&
+      !p.is_eliminated && Number(p.current_health ?? 100) > 0
     );
-    if (matchedEnemy) {
-      $('targetSelect').value = matchedEnemy.player_id;
-    }
+    if (matchedEnemy) $('targetSelect').value = matchedEnemy.player_id;
   }
 
-  if (crosshairEl) {
-    crosshairEl.classList.toggle('on-target', isReadyToFire || gunDetected);
-  }
-
-  // 1. Gambar kotak khusus PISTOL
+  if (crosshairEl) crosshairEl.classList.toggle('on-target', isReadyToFire);
+  const plateBox = targetPlate?.box;
   if (boxEl) {
-    if (gunDetected) {
-      const { x, y, w, h } = detection.box;
-      const confPct = Math.round((Number(detection.confidence) || 0) * 100);
+    if (plateBox) {
       boxEl.classList.remove('hidden');
-      boxEl.classList.toggle('on-target', true);
-      boxEl.style.left = `${Math.max(0, Math.min(100, x * 100))}%`;
-      boxEl.style.top = `${Math.max(0, Math.min(100, y * 100))}%`;
-      boxEl.style.width = `${Math.max(2, Math.min(100, w * 100))}%`;
-      boxEl.style.height = `${Math.max(2, Math.min(100, h * 100))}%`;
-      boxEl.style.borderColor = '#00ff88';
-      if (labelEl) labelEl.textContent = `GUN (${confPct}%)`;
-    } else {
-      boxEl.classList.add('hidden');
-    }
+      boxEl.style.left = `${Math.max(0, Math.min(100, plateBox.x * 100))}%`;
+      boxEl.style.top = `${Math.max(0, Math.min(100, plateBox.y * 100))}%`;
+      boxEl.style.width = `${Math.max(2, Math.min(100, plateBox.w * 100))}%`;
+      boxEl.style.height = `${Math.max(2, Math.min(100, plateBox.h * 100))}%`;
+      boxEl.style.borderColor = isTeammate ? '#3b82f6' : '#00ff88';
+      if (labelEl) labelEl.textContent = `${targetPlate.team_code} #${targetPlate.nomor}`;
+    } else boxEl.classList.add('hidden');
   }
-
-  // 2. Gambar kotak kedua khusus PLAT TIM & NOMOR
-  if (plateBox) {
-    if (targetPlate && targetPlate.box) {
-      const { x, y, w, h } = targetPlate.box;
-      const plateColor = isTeammate ? '#3b82f6' : isReadyToFire ? '#00ff88' : '#facc15';
-      plateBox.classList.remove('hidden');
-      plateBox.classList.toggle('on-target', isReadyToFire);
-      plateBox.style.left = `${Math.max(0, Math.min(100, x * 100))}%`;
-      plateBox.style.top = `${Math.max(0, Math.min(100, y * 100))}%`;
-      plateBox.style.width = `${Math.max(2, Math.min(100, w * 100))}%`;
-      plateBox.style.height = `${Math.max(2, Math.min(100, h * 100))}%`;
-      plateBox.style.borderColor = plateColor;
-      if (plateLabel) {
-        const roleTag = isTeammate ? 'TEMAN' : 'ENEMY';
-        plateLabel.textContent = `${roleTag}: ${targetPlate.team_code} #${targetPlate.nomor}`;
-      }
-    } else {
-      plateBox.classList.add('hidden');
-    }
-  }
+  const { plateBox: duplicatePlateBox } = getOrCreatePlateBox();
+  if (duplicatePlateBox) duplicatePlateBox.classList.add('hidden');
 
   if (statusEl) {
     statusEl.classList.toggle('locked', isReadyToFire);
-    if (!gunDetected && !targetPlate) {
-      statusEl.textContent = cameraStream ? 'SCANNING WEAPON & PLATE...' : 'CAMERA OFF';
+    if (!targetPlate) {
+      statusEl.textContent = cameraStream ? 'SCANNING PLAYER PLATE...' : 'CAMERA OFF';
       statusEl.style.color = '#94a3b8';
     } else if (isTeammate) {
       statusEl.textContent = `TEMAN (${targetPlate.team_code} #${targetPlate.nomor}) · DILARANG TEMBAK`;
       statusEl.style.color = '#3b82f6';
-    } else if (isReadyToFire) {
-      statusEl.textContent = `ENEMY (${targetPlate.team_code} #${targetPlate.nomor}) · SIAP TEMBAK`;
-      statusEl.style.color = '#00ff88';
-    } else if (targetPlate) {
-      statusEl.textContent = `ENEMY (${targetPlate.team_code} #${targetPlate.nomor}) · ARAHKAN PISTOL KE KAMERA`;
-      statusEl.style.color = '#facc15';
     } else {
-      statusEl.textContent = 'PISTOL TERDETEKSI · ARAHKAN KE PLAT MUSUH';
+      statusEl.textContent = `ENEMY (${targetPlate.team_code} #${targetPlate.nomor}) · SIAP TEMBAK`;
       statusEl.style.color = '#00ff88';
     }
   }
@@ -685,49 +645,25 @@ function renderGunDetectionOverlay(detection) {
 function updateShootButtonReadiness() {
   const button = $('shootBtn');
   if (!button) return;
-
   if (playerEliminated || match?.status === 'completed') {
     button.disabled = true;
     button.classList.remove('ready-to-fire');
     return;
   }
-
   if (shootCooldown) return;
-
-  const hasTarget = Boolean($('targetSelect')?.value);
+  const selectedTargetId = $('targetSelect')?.value || '';
   const isFresh = (Date.now() - latestGunDetection.updatedAt) < 4000;
   const targetPlate = latestGunDetection.plat?.target_plate || null;
   const isTeammate = latestGunDetection.relation === 'teammate';
-  const hasWeapon = Boolean(latestGunDetection.detected);
-
-  const canFire = Boolean(
-    cameraStream &&
-    hasTarget &&
-    isFresh &&
-    hasWeapon &&
-    targetPlate &&
-    !isTeammate
-  );
-
+  const detectedTarget = targetPlate ? (latestMatchPlayers || []).find((p) => String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() && Number(p.player_number) === Number(targetPlate.nomor) && !p.is_eliminated && Number(p.current_health ?? 100) > 0) : null;
+  const hasTarget = Boolean(selectedTargetId && detectedTarget && String(detectedTarget.player_id) === String(selectedTargetId));
+  const canFire = Boolean(cameraStream && hasTarget && isFresh && targetPlate && !isTeammate);
   button.disabled = !canFire;
   button.classList.toggle('ready-to-fire', canFire);
   button.classList.toggle('no-target', !canFire);
-
   const label = button.querySelector('.shoot-label');
   if (label && !label.textContent.startsWith('SHOT')) {
-    if (!cameraStream) {
-      label.textContent = 'NO CAM';
-    } else if (!isFresh) {
-      label.textContent = 'SCANNING';
-    } else if (isTeammate) {
-      label.textContent = 'TEAMMATE';
-    } else if (!hasWeapon) {
-      label.textContent = 'NO GUN';
-    } else if (!targetPlate || !hasTarget) {
-      label.textContent = 'NO PLATE';
-    } else {
-      label.textContent = 'FIRE';
-    }
+    label.textContent = !cameraStream ? 'NO CAM' : !isFresh ? 'SCANNING' : isTeammate ? 'TEAMMATE' : !targetPlate || !hasTarget ? 'NO PLATE' : 'FIRE';
   }
 }
 
@@ -743,7 +679,7 @@ async function runSingleGunDetectionTick() {
 
   gunDetectInFlight = true;
   try {
-    const res = await api(`/api/matches/${match.id}/detect-gun`, {
+    const res = await api(`/api/matches/${match.id}/detect-plate`, {
       method: 'POST',
       body: JSON.stringify({
         image: frameBase64,
@@ -789,7 +725,7 @@ async function runSingleGunDetectionTick() {
     };
     renderGunDetectionOverlay(null);
     if ($('gunStatus')) {
-      $('gunStatus').textContent = 'DETECTOR STANDBY';
+      $('gunStatus').textContent = 'PLATE DETECTOR STANDBY';
     }
   } finally {
     gunDetectInFlight = false;
@@ -2304,6 +2240,7 @@ async function processGhostQrPayload(qrPayload) {
       body: JSON.stringify({ player_id: player.id, qr_payload: qrPayload })
     });
     $('ghostQrModalStatus').textContent = result.message || 'Ghost Mode berhasil diaktifkan.';
+    appendGameplayEvent(`${String(result.feature || 'ghost_mode').toUpperCase()} AKTIF · ${result.duration_seconds || 0} DETIK`, 'special');
     renderGhostMode(result.ghost_mode_until);
     setTimeout(() => stopGhostQrScanner(true), 1200);
   } catch (error) {
@@ -2681,82 +2618,74 @@ async function openPoseHeal(stationPayload) {
 async function sendShootEvent() {
   const button = $('shootBtn');
   const targetPlayerId = $('targetSelect')?.value || '';
-
-  if (!player || !match || playerEliminated || shootCooldown || !button || button.disabled) {
+  const detectedPlate = latestGunDetection.plat?.target_plate || null;
+  const detectedTarget = detectedPlate ? (latestMatchPlayers || []).find((p) => String(p.team_code || '').toUpperCase() === String(detectedPlate.team_code || '').toUpperCase() && Number(p.player_number) === Number(detectedPlate.nomor) && !p.is_eliminated && Number(p.current_health ?? 100) > 0) : null;
+  if (!player || !match || playerEliminated || shootCooldown || !button || button.disabled) return;
+  if (!targetPlayerId || !detectedPlate || !detectedTarget || String(detectedTarget.player_id) !== String(targetPlayerId)) {
+    if ($('gunStatus')) { $('gunStatus').textContent = 'PLAT TARGET BELUM TERDETEKSI'; $('gunStatus').style.color = '#ff858a'; }
     return;
   }
-
-  if (!targetPlayerId) {
-    if ($('gunStatus')) {
-      $('gunStatus').textContent = 'PILIH TARGET MUSUH TERLEBIH DAHULU';
-      $('gunStatus').style.color = '#ff858a';
-    }
-    return;
-  }
-
-  const freshFrame = captureGameplayFrameBase64(0.8, 416);
-  if (!freshFrame || !latestGunDetection.detected) {
-    if ($('gunStatus')) {
-      $('gunStatus').textContent = 'SENJATA TIDAK TERDETEKSI';
-      $('gunStatus').style.color = '#ff858a';
-    }
-    updateShootButtonReadiness();
-    return;
-  }
-
   if (latestGunDetection.relation === 'teammate') {
-    if ($('gunStatus')) {
-      $('gunStatus').textContent = 'DILARANG MENEMBAK REKAN SATU TIM';
-      $('gunStatus').style.color = '#ff858a';
-    }
-    updateShootButtonReadiness();
+    if ($('gunStatus')) { $('gunStatus').textContent = 'DILARANG MENEMBAK REKAN SATU TIM'; $('gunStatus').style.color = '#ff858a'; }
     return;
   }
-
   shootCooldown = true;
   button.disabled = true;
-
   const shootLabel = button.querySelector('.shoot-label');
-  if (shootLabel) {
-    shootLabel.textContent = 'FIRING...';
-  }
-
+  if (shootLabel) shootLabel.textContent = 'FIRING...';
   try {
     const result = await api(`/api/matches/${match.id}/shoot`, {
       method: 'POST',
-      body: JSON.stringify({
-        player_id: player.id,
-        target_player_id: targetPlayerId,
-        image: freshFrame
-      })
+      body: JSON.stringify({ player_id: player.id, target_player_id: targetPlayerId })
     });
-
-    if (shootLabel) {
-      shootLabel.textContent = result.blocked_by_ghost_mode
-        ? 'GHOST BLOCKED'
-        : `SHOT · -${result.damage_applied ?? result.weapon_damage ?? 10} HP`;
-    }
-
-    // Perbarui daftar target & HP segera setelah tembakan berhasil
+    if (shootLabel) shootLabel.textContent = result.blocked_by_ghost_mode ? 'GHOST BLOCKED' : `SHOT · -${result.damage_applied ?? result.weapon_damage ?? 10} HP`;
     await refreshGameplayHealth();
   } catch (error) {
     console.error('Shoot gagal:', error);
-    if (shootLabel) {
-      shootLabel.textContent = 'MISSED';
-    }
-    if ($('gunStatus')) {
-      $('gunStatus').textContent = error.message || 'TEMBAKAN GAGAL';
-      $('gunStatus').style.color = '#ff858a';
-    }
+    if (shootLabel) shootLabel.textContent = 'MISSED';
+    if ($('gunStatus')) { $('gunStatus').textContent = error.message || 'TEMBAKAN GAGAL'; $('gunStatus').style.color = '#ff858a'; }
   } finally {
     setTimeout(() => {
       shootCooldown = false;
-      if (!playerEliminated && button) {
-        if (shootLabel) shootLabel.textContent = 'FIRE';
-        updateShootButtonReadiness();
-      }
+      if (!playerEliminated && button) { if (shootLabel) shootLabel.textContent = 'FIRE'; updateShootButtonReadiness(); }
     }, 1000);
   }
+}
+
+function showGameplayToast(title, message, type = 'info') {
+  let toast = $('gameplayToast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'gameplayToast';
+    toast.className = 'gameplay-toast hidden';
+    toast.setAttribute('role', 'status');
+    toast.innerHTML = '<strong class="gameplay-toast-title"></strong><span class="gameplay-toast-message"></span>';
+    const panel = $('gameplayPanel') || document.body;
+    panel.prepend(toast);
+  }
+  toast.className = `gameplay-toast toast-${type}`;
+  toast.querySelector('.gameplay-toast-title').textContent = title;
+  toast.querySelector('.gameplay-toast-message').textContent = message;
+  if (toast._hideTimer) clearTimeout(toast._hideTimer);
+  toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 6500);
+}
+
+function appendGameplayEvent(message, type = 'info', timeValue = null) {
+  const feed = $('gameplayEventLog');
+  if (!feed) return;
+  const empty = feed.querySelector('.gameplay-event-empty');
+  if (empty) empty.remove();
+  const item = document.createElement('div');
+  item.className = `gameplay-event-item event-${type}`;
+  const time = timeValue ? new Date(timeValue) : new Date();
+  const stamp = Number.isNaN(time.getTime()) ? '--:--:--' : time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const stampEl = document.createElement('time');
+  stampEl.textContent = stamp;
+  const messageEl = document.createElement('span');
+  messageEl.textContent = message;
+  item.append(stampEl, messageEl);
+  feed.prepend(item);
+  while (feed.children.length > 40) feed.lastElementChild.remove();
 }
 
 // ==========================================
@@ -2798,6 +2727,17 @@ async function pollBaseShutdownNotifications() {
     events.slice().reverse().forEach(event => {
       if (!event.id || seenBaseShutdownEventIds.has(event.id)) return;
       seenBaseShutdownEventIds.add(event.id);
+      const eventData = event.event_data || {};
+      if (event.event_type === 'base_damage' || event.event_type === 'base_destroyed') {
+        appendGameplayEvent(event.event_type === 'base_destroyed' ? `BASE ${eventData.defender_team_code || ''} HANCUR` : `BASE ${eventData.defender_team_code || ''} DISERANG oleh ${eventData.attacker_team_code || 'LAWAN'} (-${eventData.damage || 0} HP)`, event.event_type === 'base_destroyed' ? 'danger' : 'warning', event.created_at);
+      } else if (event.event_type === 'ghost_mode_activated' || event.event_type === 'rover_activated') {
+        appendGameplayEvent(`${event.event_type === 'rover_activated' ? 'ROVER' : 'GHOST MODE'} diaktifkan · ${event.description || 'Pemain memperoleh perlindungan sementara'}`, 'special', event.created_at);
+        showGameplayToast(event.event_type === 'rover_activated' ? 'ROVER AKTIF' : 'GHOST MODE AKTIF', event.description || 'Pemain memperoleh perlindungan sementara.', 'special');
+      } else if (event.event_type === 'player_damage') {
+        if (eventData.target_eliminated) appendGameplayEvent(`KILL · ${event.description || 'Pemain tereliminasi'}`, 'danger', event.created_at);
+        else if (eventData.damage_applied > 0) appendGameplayEvent(`HIT · ${event.description || 'Target terkena tembakan'}`, 'combat', event.created_at);
+        else if (eventData.damage_applied === 0) appendGameplayEvent(`BLOCKED · ${event.description || 'Serangan diblokir'}`, 'special', event.created_at);
+      }
       if (event.event_type === 'base_damage' || event.event_type === 'base_destroyed') {
         const data = event.event_data || {};
         const defender = String(data.defender_team_code || '').toUpperCase();
@@ -3356,8 +3296,8 @@ function setupFaceAuthEvents() {
       const full_name = $('fullName') ? $('fullName').value.trim() : '';
       const email = $('playerEmail') ? $('playerEmail').value.trim() : '';
 
-      if (!Number.isInteger(player_number) || player_number < 1 || player_number > 999) {
-        setHint('registerHint', 'Player ID wajib berupa angka 1 sampai 999.', true);
+      if (!Number.isInteger(player_number) || player_number < 1 || player_number > 10) {
+        setHint('registerHint', 'Player ID wajib berupa angka 1 sampai 10.', true);
         return;
       }
       if (!username || !full_name) {
