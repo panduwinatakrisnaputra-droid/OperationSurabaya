@@ -72,3 +72,6 @@ class PlayerMovementRequest(BaseModel):
     player_id: str
     latitude: float
     longitude: float
+
+class ToggleRequireGunRequest(BaseModel):
+    require_gun: bool

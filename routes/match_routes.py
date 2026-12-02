@@ -11,7 +11,11 @@ from app.Models.match import (
     WeaponUpgradeScanRequest,
     BaseAttackRequest,
     PlayerMovementRequest,
+    BaseAttackRequest,
+    PlayerMovementRequest,
+    ToggleRequireGunRequest,
 )
+
 from app.Http.Controllers import match_controller, gameplay_controller
 
 router = APIRouter(prefix="/api/matches", tags=["Matches & Gameplay"])
@@ -75,6 +79,19 @@ def detect_gun(match_id: str, data: GunDetectRequest):
 @router.post("/{match_id}/shoot")
 def shoot_player(match_id: str, data: PlayerShootRequest):
     return gameplay_controller.shoot_player(match_id, data)
+
+@router.get("/{match_id}/require-gun")
+def get_require_gun_status(match_id: str):
+    return {
+        "success": True,
+        "match_id": match_id,
+        "require_gun": gameplay_controller._is_gun_required(match_id),
+    }
+
+@router.post("/{match_id}/require-gun")
+@router.patch("/{match_id}/require-gun")
+def toggle_require_gun(match_id: str, data: ToggleRequireGunRequest):
+    return gameplay_controller.set_match_require_gun(match_id, data.require_gun)
 
 @router.post("/{match_id}/movement")
 def record_movement(match_id: str, data: PlayerMovementRequest):

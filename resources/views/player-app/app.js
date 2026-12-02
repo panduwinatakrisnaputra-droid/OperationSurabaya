@@ -31,6 +31,8 @@ let latestGunDetection = {
   confidence: 0,
   box: null,
   plat: null,
+  require_gun: true,
+  gun_detected: false,
   relation: 'unknown',
   can_shoot: false,
   updatedAt: 0
@@ -600,7 +602,9 @@ function renderGunDetectionOverlay(detection) {
   const targetPlate = detection?.plat?.target_plate || null;
   const relation = detection?.relation || 'unknown';
   const isTeammate = relation === 'teammate';
-  const isReadyToFire = Boolean(targetPlate && !isTeammate);
+  const requireGun = detection?.require_gun !== false;
+  const gunDetected = !requireGun || Boolean(detection?.gun_detected);
+  const isReadyToFire = Boolean(targetPlate && !isTeammate && gunDetected);
 
   if (targetPlate && !isTeammate && $('targetSelect')) {
     const matchedEnemy = (latestMatchPlayers || []).find((p) =>
@@ -620,7 +624,7 @@ function renderGunDetectionOverlay(detection) {
       boxEl.style.top = `${Math.max(0, Math.min(100, plateBox.y * 100))}%`;
       boxEl.style.width = `${Math.max(2, Math.min(100, plateBox.w * 100))}%`;
       boxEl.style.height = `${Math.max(2, Math.min(100, plateBox.h * 100))}%`;
-      boxEl.style.borderColor = isTeammate ? '#3b82f6' : '#00ff88';
+      boxEl.style.borderColor = isTeammate ? '#3b82f6' : gunDetected ? '#00ff88' : '#f59e0b';
       if (labelEl) labelEl.textContent = `${targetPlate.team_code} #${targetPlate.nomor}`;
     } else boxEl.classList.add('hidden');
   }
@@ -629,16 +633,61 @@ function renderGunDetectionOverlay(detection) {
 
   if (statusEl) {
     statusEl.classList.toggle('locked', isReadyToFire);
-    if (!targetPlate) {
-      statusEl.textContent = cameraStream ? 'SCANNING PLAYER PLATE...' : 'CAMERA OFF';
+    if (!cameraStream) {
+      statusEl.textContent = 'CAMERA OFF';
+      statusEl.style.color = '#94a3b8';
+    } else if (!targetPlate) {
+      statusEl.textContent = requireGun && !gunDetected
+        ? 'ARAHKAN PROP SENJATA & PLAT...'
+        : 'SCANNING PLAYER PLATE...';
       statusEl.style.color = '#94a3b8';
     } else if (isTeammate) {
       statusEl.textContent = `TEMAN (${targetPlate.team_code} #${targetPlate.nomor}) · DILARANG TEMBAK`;
       statusEl.style.color = '#3b82f6';
+    } else if (!gunDetected) {
+      statusEl.textContent = `PLAT (${targetPlate.team_code} #${targetPlate.nomor}) · PROP SENJATA BELUM TERDETEKSI`;
+      statusEl.style.color = '#f59e0b';
     } else {
       statusEl.textContent = `ENEMY (${targetPlate.team_code} #${targetPlate.nomor}) · SIAP TEMBAK`;
       statusEl.style.color = '#00ff88';
     }
+  }
+}
+
+function updateShootButtonReadiness() {
+  const button = $('shootBtn');
+  if (!button) return;
+  if (playerEliminated || match?.status === 'completed') {
+    button.disabled = true;
+    button.classList.remove('ready-to-fire');
+    return;
+  }
+  if (shootCooldown) return;
+  const selectedTargetId = $('targetSelect')?.value || '';
+  const isFresh = (Date.now() - latestGunDetection.updatedAt) < 4000;
+  const targetPlate = latestGunDetection.plat?.target_plate || null;
+  const isTeammate = latestGunDetection.relation === 'teammate';
+  const requireGun = latestGunDetection.require_gun !== false;
+  const gunOk = !requireGun || Boolean(latestGunDetection.gun_detected);
+  const detectedTarget = targetPlate ? (latestMatchPlayers || []).find((p) => String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() && Number(p.player_number) === Number(targetPlate.nomor) && !p.is_eliminated && Number(p.current_health ?? 100) > 0) : null;
+  const hasTarget = Boolean(selectedTargetId && detectedTarget && String(detectedTarget.player_id) === String(selectedTargetId));
+  const canFire = Boolean(cameraStream && hasTarget && isFresh && targetPlate && !isTeammate && gunOk);
+  button.disabled = !canFire;
+  button.classList.toggle('ready-to-fire', canFire);
+  button.classList.toggle('no-target', !canFire);
+  const label = button.querySelector('.shoot-label');
+  if (label && !label.textContent.startsWith('SHOT')) {
+    label.textContent = !cameraStream
+      ? 'NO CAM'
+      : !isFresh
+        ? 'SCANNING'
+        : isTeammate
+          ? 'TEAMMATE'
+          : !targetPlate || !hasTarget
+            ? 'NO PLATE'
+            : !gunOk
+              ? 'NO GUN'
+              : 'FIRE';
   }
 }
 
@@ -700,14 +749,19 @@ async function runSingleGunDetectionTick() {
     const keepGun = res.detected || (now - lastSolidGun.at < 3500 && lastSolidGun.box);
     const keepPlate = rawPlate || (now - lastSolidPlate.at < 3500 ? lastSolidPlate.target_plate : null);
 
+    const requireGun = res.require_gun !== false;
+    const gunDetected = !requireGun || Boolean(res.gun_detected);
+
     latestGunDetection = {
       detected: Boolean(keepGun),
       on_target: Boolean(keepGun),
       confidence: res.detected ? Number(res.confidence || 0) : lastSolidGun.confidence,
       box: res.detected ? res.box : (keepGun ? lastSolidGun.box : null),
       plat: { ...(res.plat || {}), target_plate: keepPlate },
+      require_gun: requireGun,
+      gun_detected: gunDetected,
       relation: rawPlate ? (res.relation || 'unknown') : (keepPlate ? lastSolidPlate.relation : 'unknown'),
-      can_shoot: Boolean(keepGun && keepPlate && (rawPlate ? res.relation : lastSolidPlate.relation) !== 'teammate'),
+      can_shoot: Boolean(keepGun && keepPlate && gunDetected && (rawPlate ? res.relation : lastSolidPlate.relation) !== 'teammate'),
       updatedAt: now
     };
 
@@ -2632,9 +2686,15 @@ async function sendShootEvent() {
   const shootLabel = button.querySelector('.shoot-label');
   if (shootLabel) shootLabel.textContent = 'FIRING...';
   try {
+    const requireGun = latestGunDetection.require_gun !== false;
+    const shotImage = requireGun ? captureGameplayFrameBase64(0.72, 640) : null;
     const result = await api(`/api/matches/${match.id}/shoot`, {
       method: 'POST',
-      body: JSON.stringify({ player_id: player.id, target_player_id: targetPlayerId })
+      body: JSON.stringify({
+        player_id: player.id,
+        target_player_id: targetPlayerId,
+        ...(shotImage ? { image: shotImage } : {})
+      })
     });
     if (shootLabel) shootLabel.textContent = result.blocked_by_ghost_mode ? 'GHOST BLOCKED' : `SHOT · -${result.damage_applied ?? result.weapon_damage ?? 10} HP`;
     await refreshGameplayHealth();

@@ -16,7 +16,7 @@ WEIGHTS_PATH = MODEL_DIR / "yolov4-tiny-obj_best.weights"
 NAMES_PATH = MODEL_DIR / "obj.names"
 
 TARGET_CLASSES = {"cardboard_gun", "cardboard_gun_phone"}
-CONF_THRESHOLD = 0.30
+CONF_THRESHOLD = 0.22
 NMS_THRESHOLD = 0.4
 
 _model = None

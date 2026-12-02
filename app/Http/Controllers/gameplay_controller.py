@@ -182,8 +182,51 @@ def _complete_match_if_one_team_alive(match_id: str):
 
 _detect_frame_counter = 0
 
-def _run_gun_detection(image_b64):
-    """Deteksi plat tim dan nomor pemain saja. Deteksi senjata bukan syarat tembakan."""
+GUN_GRACE_SECONDS = 1.5
+_last_gun_seen = {}  # (match_id, player_id) -> waktu terakhir prop senjata terlihat
+
+
+def _is_gun_required(match_id: str) -> bool:
+    """Baca pengaturan saklar require_gun dari tabel matches (default True)."""
+    try:
+        res = (
+            supabase.table("matches")
+            .select("require_gun")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+        if res.data and res.data[0].get("require_gun") is not None:
+            return bool(res.data[0]["require_gun"])
+    except Exception as error:
+        print("READ REQUIRE_GUN WARNING:", repr(error))
+    return True
+
+
+def set_match_require_gun(match_id: str, require_gun: bool):
+    """Ubah aturan wajib deteksi prop senjata (ON/OFF) oleh Admin."""
+    match_res = (
+        supabase.table("matches")
+        .select("id")
+        .eq("id", match_id)
+        .limit(1)
+        .execute()
+    )
+    if not match_res.data:
+        raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+
+    val = bool(require_gun)
+    supabase.table("matches").update({"require_gun": val}).eq("id", match_id).execute()
+    return {
+        "success": True,
+        "match_id": match_id,
+        "require_gun": val,
+        "message": f"Deteksi prop senjata {'DIAKTIFKAN (ON)' if val else 'DINONAKTIFKAN (OFF)'}",
+    }
+
+
+def _run_gun_detection(image_b64, check_gun: bool = True):
+    """Deteksi plat tim/nomor dan (jika check_gun=True) deteksi prop senjata."""
     from app.Services import gun_detector, plat_service
 
     frame = gun_detector.decode_image(image_b64)
@@ -198,6 +241,14 @@ def _run_gun_detection(image_b64):
         print("PLAT DETECTOR ERROR:", repr(error))
         raise HTTPException(status_code=500, detail="Gagal memproses deteksi plat")
 
+    gun_result = {"detected": True, "on_target": True, "confidence": 1.0, "box": None, "skipped": True}
+    if check_gun:
+        try:
+            gun_result = gun_detector.detect_gun(frame)
+        except Exception as error:
+            print("GUN DETECTOR ERROR:", repr(error))
+            gun_result = {"detected": False, "on_target": False, "confidence": 0.0, "box": None}
+
     target = plat_result.get("target_plate")
     confidence = 0.0
     if target:
@@ -208,6 +259,8 @@ def _run_gun_detection(image_b64):
         "confidence": confidence,
         "box": target.get("box") if target else None,
         "plat": plat_result,
+        "gun": gun_result,
+        "gun_detected": bool(gun_result.get("detected")),
     }
 
 def _find_target_by_plate(match_id: str, target_plate: dict):
@@ -285,31 +338,43 @@ def _get_shooter_team_cached(match_id: str, player_id: str):
       return code
   return None
 
-
 def detect_gun(match_id: str, data: GunDetectRequest):
-  result = _run_gun_detection(data.image)
-  result = result or {}
-  target_plate = (result.get("plat") or {}).get("target_plate")
+    require_gun = _is_gun_required(match_id)
+    result = _run_gun_detection(data.image, check_gun=require_gun)
+    target_plate = (result.get("plat") or {}).get("target_plate")
 
-  relation = "unknown"
-  if target_plate and data.player_id:
-    shooter_team = _get_shooter_team_cached(match_id, data.player_id)
-    if shooter_team:
-      target_team = str(target_plate.get("team_code", "")).upper()
-      relation = "teammate" if shooter_team == target_team else "enemy"
-  elif target_plate:
-    relation = "detected"
+    now = time.monotonic()
+    if require_gun and result.get("gun_detected") and data.player_id:
+        _last_gun_seen[(match_id, data.player_id)] = now
 
-  can_shoot = bool(
-      result.get("detected") and target_plate and relation != "teammate"
-  )
+    gun_ok = (
+        True
+        if not require_gun
+        else bool(result.get("gun_detected"))
+        or ((now - _last_gun_seen.get((match_id, data.player_id), 0)) <= GUN_GRACE_SECONDS)
+    )
 
-  return {
-      "success": True,
-      **result,
-      "relation": relation,
-      "can_shoot": can_shoot,
-  }
+    relation = "unknown"
+    if target_plate and data.player_id:
+        shooter_team = _get_shooter_team_cached(match_id, data.player_id)
+        if shooter_team:
+            target_team = str(target_plate.get("team_code", "")).upper()
+            relation = "teammate" if shooter_team == target_team else "enemy"
+    elif target_plate:
+        relation = "detected"
+
+    can_shoot = bool(
+        result.get("detected") and target_plate and relation != "teammate" and gun_ok
+    )
+
+    return {
+        "success": True,
+        **result,
+        "require_gun": require_gun,
+        "gun_detected": gun_ok,
+        "relation": relation,
+        "can_shoot": can_shoot,
+    }
 
 def get_match_health(match_id: str):
     try:
@@ -1129,187 +1194,191 @@ def attack_base(match_id: str, data: BaseAttackRequest):
         )
 
 def shoot_player(match_id: str, data: PlayerShootRequest):
-  try:
-    match_response = (
-        supabase.table("matches")
-        .select("id, status")
-        .eq("id", match_id)
-        .limit(1)
-        .execute()
-    )
+    try:
+        match_response = (
+            supabase.table("matches")
+            .select("id, status")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
 
-    if not match_response.data:
-      raise HTTPException(
-          status_code=404, detail="Pertandingan tidak ditemukan"
-      )
+        if not match_response.data:
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
 
-    if match_response.data[0].get("status") != "active":
-      raise HTTPException(status_code=400, detail="Pertandingan belum aktif")
+        if match_response.data[0].get("status") != "active":
+            raise HTTPException(status_code=400, detail="Pertandingan belum aktif")
 
-    member_response = (
-        supabase.table("match_players")
-        .select("player_id, team_id, current_health, is_eliminated, weapon_level")
-        .eq("match_id", match_id)
-        .eq("player_id", data.player_id)
-        .limit(1)
-        .execute()
-    )
+        member_response = (
+            supabase.table("match_players")
+            .select("player_id, team_id, current_health, is_eliminated, weapon_level")
+            .eq("match_id", match_id)
+            .eq("player_id", data.player_id)
+            .limit(1)
+            .execute()
+        )
 
-    if not member_response.data:
-      raise HTTPException(
-          status_code=403, detail="Pemain tidak tergabung dalam pertandingan"
-      )
+        if not member_response.data:
+            raise HTTPException(status_code=403, detail="Pemain tidak tergabung dalam pertandingan")
 
-    member = member_response.data[0]
-    if member.get("is_eliminated") or (
-        member.get("current_health") is not None
-        and member.get("current_health") <= 0
-    ):
-      raise HTTPException(
-          status_code=400,
-          detail="Pemain sudah tereliminasi dan tidak dapat menembak",
-      )
+        member = member_response.data[0]
+        if member.get("is_eliminated") or (
+            member.get("current_health") is not None
+            and member.get("current_health") <= 0
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Pemain sudah tereliminasi dan tidak dapat menembak",
+            )
 
-    weapon_level = int(member.get("weapon_level") or 1)
-    weapon_damage = WEAPON_DAMAGE_BY_LEVEL.get(weapon_level, 10)
+        weapon_level = int(member.get("weapon_level") or 1)
+        weapon_damage = WEAPON_DAMAGE_BY_LEVEL.get(weapon_level, 10)
 
-    # Plat adalah identitas target. Gun/pistol tidak pernah menjadi prasyarat tembakan.
-    now = time.monotonic()
-    cooldown_key = (match_id, data.player_id)
-    if now - _last_shot_at.get(cooldown_key, 0) < SHOOT_COOLDOWN_SECONDS:
-      raise HTTPException(status_code=429, detail="Senjata sedang cooldown")
+        require_gun = _is_gun_required(match_id)
+        now = time.monotonic()
+        cooldown_key = (match_id, data.player_id)
+        if now - _last_shot_at.get(cooldown_key, 0) < SHOOT_COOLDOWN_SECONDS:
+            raise HTTPException(status_code=429, detail="Senjata sedang cooldown")
 
-    target_plate = None
-    target_player_id = data.target_player_id
-    detection = {"detected": bool(target_player_id), "confidence": 0.0}
+        target_plate = None
+        target_player_id = data.target_player_id
+        detection = {"detected": bool(target_player_id), "confidence": 0.0}
+        gun_detected_now = False
 
-    # Bila frame disertakan, coba baca plat. Jika satu-dua frame gagal terbaca,
-    # target_player_id hasil deteksi stabil di client tetap dipakai agar tidak miss.
-    if data.image:
-      from app.Services import gun_detector, plat_service
-      frame = gun_detector.decode_image(data.image)
-      if frame is None:
-        raise HTTPException(status_code=400, detail="Gambar tidak valid")
-      try:
-        plat_res = plat_service.detect_plates(frame)
-        target_plate = plat_res.get("target_plate")
-        if target_plate:
-          detected_target_id = _find_target_by_plate(match_id, target_plate)
-          if detected_target_id:
-            target_player_id = detected_target_id
-          detection = {
-              "detected": True,
-              "confidence": (float(target_plate.get("confidence_tim") or 0) + float(target_plate.get("confidence_nomor") or 0)) / 2,
-          }
-      except Exception as error:
-        # Gunakan target hasil deteksi frame sebelumnya bila tersedia.
-        print("SHOOT PLATE RECHECK WARNING:", repr(error))
+        if data.image:
+            from app.Services import gun_detector, plat_service
+            frame = gun_detector.decode_image(data.image)
+            if frame is None:
+                raise HTTPException(status_code=400, detail="Gambar tidak valid")
+            try:
+                plat_res = plat_service.detect_plates(frame)
+                target_plate = plat_res.get("target_plate")
+                if target_plate:
+                    detected_target_id = _find_target_by_plate(match_id, target_plate)
+                    if detected_target_id:
+                        target_player_id = detected_target_id
+                    detection = {
+                        "detected": True,
+                        "confidence": (float(target_plate.get("confidence_tim") or 0) + float(target_plate.get("confidence_nomor") or 0)) / 2,
+                    }
+            except Exception as error:
+                print("SHOOT PLATE RECHECK WARNING:", repr(error))
 
-    if not target_player_id:
-      raise HTTPException(status_code=400, detail="Plat target belum terdeteksi. Arahkan kamera ke plat musuh.")
-      
-    if target_player_id == data.player_id:
-      raise HTTPException(
-          status_code=400, detail="Tidak dapat menembak diri sendiri"
-      )
+            if require_gun:
+                try:
+                    gun_res = gun_detector.detect_gun(frame)
+                    if gun_res.get("detected"):
+                        gun_detected_now = True
+                        _last_gun_seen[(match_id, data.player_id)] = now
+                except Exception as error:
+                    print("SHOOT GUN RECHECK WARNING:", repr(error))
 
-    target_response = (
-        supabase.table("match_players")
-        .select("player_id, team_id, is_eliminated, current_health")
-        .eq("match_id", match_id)
-        .eq("player_id", target_player_id)
-        .limit(1)
-        .execute()
-    )
-    if not target_response.data:
-      raise HTTPException(
-          status_code=404, detail="Target tidak tergabung dalam pertandingan"
-      )
-    target = target_response.data[0]
-    if target.get("team_id") == member.get("team_id"):
-      raise HTTPException(
-          status_code=400, detail="Tidak dapat menembak rekan satu tim"
-      )
-    if target.get("is_eliminated"):
-      raise HTTPException(status_code=400, detail="Target sudah tereliminasi")
+        if require_gun:
+            gun_ok = gun_detected_now or ((now - _last_gun_seen.get((match_id, data.player_id), 0)) <= GUN_GRACE_SECONDS)
+            if not gun_ok:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Prop senjata belum terdeteksi. Arahkan kamera ke prop senjata dan plat lawan.",
+                )
 
-    _last_shot_at[cooldown_key] = now
+        if not target_player_id:
+            raise HTTPException(status_code=400, detail="Plat target belum terdeteksi. Arahkan kamera ke plat musuh.")
 
-    names = {}
-    names_response = (
-        supabase.table("players")
-        .select("id, username, full_name")
-        .in_("id", [data.player_id, target_player_id])
-        .execute()
-    )
-    for row in names_response.data or []:
-      names[row["id"]] = (
-          row.get("full_name") or row.get("username") or "Pemain"
-      )
-    player_name = names.get(data.player_id, "Pemain")
-    target_name = names.get(target_player_id, "Target")
+        if target_player_id == data.player_id:
+            raise HTTPException(status_code=400, detail="Tidak dapat menembak diri sendiri")
 
-    # Kurangi HP target (Ghost Mode & eliminasi ditangani update_player_health)
-    health_result = update_player_health(
-        match_id,
-        HealthUpdate(
-            player_id=target_player_id, action="damage", amount=weapon_damage
-        ),
-    )
-    blocked = bool(health_result.get("blocked_by_ghost_mode"))
-    damage_applied = 0 if blocked else weapon_damage
+        target_response = (
+            supabase.table("match_players")
+            .select("player_id, team_id, is_eliminated, current_health")
+            .eq("match_id", match_id)
+            .eq("player_id", target_player_id)
+            .limit(1)
+            .execute()
+        )
+        if not target_response.data:
+            raise HTTPException(status_code=404, detail="Target tidak tergabung dalam pertandingan")
+        target = target_response.data[0]
+        if target.get("team_id") == member.get("team_id"):
+            raise HTTPException(status_code=400, detail="Tidak dapat menembak rekan satu tim")
+        if target.get("is_eliminated"):
+            raise HTTPException(status_code=400, detail="Target sudah tereliminasi")
 
-    event_response = (
-        supabase.table("game_events")
-        .insert({
-            "match_id": match_id,
-            "actor_player_id": data.player_id,
-            "target_player_id": target_player_id,
-            "event_type": "player_damage",
-            "description": (
-                f"{player_name} menembak {target_name} (Weapon"
-                f" Lv.{weapon_level}) -{damage_applied} HP"
-                + (" [Ghost Mode]" if blocked else "")
+        _last_shot_at[cooldown_key] = now
+
+        names = {}
+        names_response = (
+            supabase.table("players")
+            .select("id, username, full_name")
+            .in_("id", [data.player_id, target_player_id])
+            .execute()
+        )
+        for row in names_response.data or []:
+            names[row["id"]] = (
+                row.get("full_name") or row.get("username") or "Pemain"
+            )
+        player_name = names.get(data.player_id, "Pemain")
+        target_name = names.get(target_player_id, "Target")
+
+        health_result = update_player_health(
+            match_id,
+            HealthUpdate(
+                player_id=target_player_id, action="damage", amount=weapon_damage
             ),
-            "event_data": {
-                "action": "shoot",
-                "weapon_level": weapon_level,
-                "weapon_damage": weapon_damage,
-                "damage_applied": damage_applied,
-                "target_health": health_result.get("current_health"),
-                "target_eliminated": health_result.get("is_eliminated", False),
-                "detection_confidence": detection.get("confidence", 0),
-                "plat_detected": target_plate,
-            },
-        })
-        .execute()
-    )
+        )
+        blocked = bool(health_result.get("blocked_by_ghost_mode"))
+        damage_applied = 0 if blocked else weapon_damage
 
-    return {
-        "success": True,
-        "message": (
-            "Tembakan mengenai target"
-            if not blocked
-            else "Target kebal (Ghost Mode)"
-        ),
-        "weapon_level": weapon_level,
-        "weapon_damage": weapon_damage,
-        "damage_applied": damage_applied,
-        "target_player_id": target_player_id,
-        "target_plate": target_plate,
-        "target_health": health_result.get("current_health"),
-        "target_eliminated": health_result.get("is_eliminated", False),
-        "blocked_by_ghost_mode": blocked,
-        "event": event_response.data[0] if event_response.data else None,
-    }
+        event_response = (
+            supabase.table("game_events")
+            .insert({
+                "match_id": match_id,
+                "actor_player_id": data.player_id,
+                "target_player_id": target_player_id,
+                "event_type": "player_damage",
+                "description": (
+                    f"{player_name} menembak {target_name} (Weapon"
+                    f" Lv.{weapon_level}) -{damage_applied} HP"
+                    + (" [Ghost Mode]" if blocked else "")
+                ),
+                "event_data": {
+                    "action": "shoot",
+                    "weapon_level": weapon_level,
+                    "weapon_damage": weapon_damage,
+                    "damage_applied": damage_applied,
+                    "target_health": health_result.get("current_health"),
+                    "target_eliminated": health_result.get("is_eliminated", False),
+                    "detection_confidence": detection.get("confidence", 0),
+                    "plat_detected": target_plate,
+                },
+            })
+            .execute()
+        )
 
-  except HTTPException:
-    raise
-  except Exception as error:
-    print("SHOOT ERROR:", repr(error))
-    raise HTTPException(
-        status_code=500, detail="Gagal mencatat aktivitas tembakan"
-    )
+        return {
+            "success": True,
+            "message": (
+                "Tembakan mengenai target"
+                if not blocked
+                else "Target kebal (Ghost Mode)"
+            ),
+            "weapon_level": weapon_level,
+            "weapon_damage": weapon_damage,
+            "damage_applied": damage_applied,
+            "target_player_id": target_player_id,
+            "target_plate": target_plate,
+            "target_health": health_result.get("current_health"),
+            "target_eliminated": health_result.get("is_eliminated", False),
+            "blocked_by_ghost_mode": blocked,
+            "event": event_response.data[0] if event_response.data else None,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as error:
+        print("SHOOT ERROR:", repr(error))
+        raise HTTPException(
+            status_code=500, detail="Gagal mencatat aktivitas tembakan"
+        )
 
 # ==========================================
 # BASE SHUTDOWN CONTROLLERS

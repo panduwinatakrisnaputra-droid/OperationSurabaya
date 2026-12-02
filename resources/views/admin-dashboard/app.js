@@ -7,6 +7,8 @@ const stop = document.getElementById('stopBtn');
 const state = document.getElementById('matchState');
 const deleteAllBtn = document.getElementById('deleteAllBtn');
 const recenterMapBtn = document.getElementById('recenterMapBtn');
+const toggleRequireGunBtn = document.getElementById('toggleRequireGunBtn');
+let currentRequireGun = true;
 
 let currentMatch = null;
 let selectedMatchId = null;
@@ -897,6 +899,23 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
 // MATCH STATUS
 // ==============================
 
+function renderRequireGunButton(requireGun, disabled = false) {
+    currentRequireGun = requireGun !== false;
+    if (!toggleRequireGunBtn) return;
+    toggleRequireGunBtn.disabled = disabled;
+    if (currentRequireGun) {
+        toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: ON';
+        toggleRequireGunBtn.style.borderColor = 'var(--lime)';
+        toggleRequireGunBtn.style.color = 'var(--lime)';
+        toggleRequireGunBtn.style.background = 'rgba(163, 230, 53, 0.12)';
+    } else {
+        toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: OFF';
+        toggleRequireGunBtn.style.borderColor = '#eab308';
+        toggleRequireGunBtn.style.color = '#eab308';
+        toggleRequireGunBtn.style.background = 'rgba(234, 179, 8, 0.12)';
+    }
+}
+
 function renderMatch(match) {
     currentMatch = match;
 
@@ -906,8 +925,15 @@ function renderMatch(match) {
         if (state) state.textContent = 'NO MATCH DATA';
         if (start) start.disabled = true;
         if (stop) stop.disabled = true;
+        renderRequireGunButton(true, true);
         if (mapStatus) mapStatus.textContent = 'AWAITING DATA';
         return;
+    }
+
+    if (match.require_gun !== undefined) {
+        renderRequireGunButton(Boolean(match.require_gun), match.status === 'completed');
+    } else {
+        renderRequireGunButton(currentRequireGun, match.status === 'completed');
     }
 
     if (state) {
@@ -1181,6 +1207,9 @@ async function refreshDashboard() {
             }
 
             renderMatch(activeMatch);
+            api(`/api/matches/${activeMatch.id}/require-gun`)
+                .then(res => renderRequireGunButton(res.require_gun, activeMatch.status === 'completed'))
+                .catch(() => {});
 
             const healthPlayers = healthResult.players || [];
             const events = eventResult.events || [];
@@ -1304,6 +1333,26 @@ if (stop) {
         } catch (error) {
             alert(`Gagal mengakhiri pertandingan: ${error.message}`);
             await refreshDashboard();
+        }
+    });
+}
+
+if (toggleRequireGunBtn) {
+    toggleRequireGunBtn.addEventListener('click', async () => {
+        if (!currentMatch) return;
+        const nextValue = !currentRequireGun;
+        toggleRequireGunBtn.disabled = true;
+        try {
+            const res = await api(`/api/matches/${currentMatch.id}/require-gun`, {
+                method: 'POST',
+                body: JSON.stringify({ require_gun: nextValue })
+            });
+            const updated = res.require_gun !== undefined ? Boolean(res.require_gun) : nextValue;
+            currentMatch.require_gun = updated;
+            renderRequireGunButton(updated, currentMatch.status === 'completed');
+        } catch (error) {
+            alert(`Gagal mengubah aturan prop senjata: ${error.message}`);
+            renderRequireGunButton(currentRequireGun, currentMatch.status === 'completed');
         }
     });
 }
