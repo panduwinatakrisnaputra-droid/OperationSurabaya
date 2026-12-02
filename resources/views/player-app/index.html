@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
   <link rel="stylesheet" href="pose-heal/poseHeal.css">
 </head>
 
@@ -1300,6 +1300,15 @@
   <!-- EXTERNAL LIBRARIES -->
   <!-- ================================== -->
 
+  <!-- PROMPT LANDSCAPE: muncul saat game mulai & HP masih portrait -->
+  <div id="landscapePrompt" class="landscape-prompt" hidden>
+    <div class="landscape-prompt-card">
+      <div class="landscape-prompt-icon" aria-hidden="true">↻</div>
+      <p id="landscapePromptText">Game ini dimainkan dalam mode landscape.</p>
+      <button type="button" id="landscapePromptBtn">MASUK LANDSCAPE</button>
+    </div>
+  </div>
+
   <script src="vendor/face-api.min.js"></script>
 
   <script
@@ -1352,5 +1361,59 @@
     })();
   </script>
 
+  <script>
+    // Auto landscape saat game mulai (Android Chrome: fullscreen + orientation lock).
+    // iOS Safari tidak mendukung lock, jadi hanya menampilkan arahan putar HP.
+    (function () {
+      var prompt = document.getElementById('landscapePrompt');
+      var btn = document.getElementById('landscapePromptBtn');
+      var txt = document.getElementById('landscapePromptText');
+      if (!prompt || !btn) return;
+      var so = screen.orientation;
+      var root = document.documentElement;
+      var canLock = !!(so && so.lock);
+      var canFs = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+      var mq = window.matchMedia('(orientation: portrait)');
+      function inGame() { return document.body.classList.contains('in-gameplay'); }
+      function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+      function unlock() { try { if (so && so.unlock) so.unlock(); } catch (e) {} }
+      function showPrompt() {
+        if (!inGame() || !mq.matches) return;
+        var auto = canLock && canFs;
+        txt.textContent = auto
+          ? 'Game ini dimainkan dalam mode landscape. Ketuk tombol di bawah, layar akan diputar otomatis.'
+          : 'Putar HP kamu ke mode landscape (aktifkan auto-rotate) untuk bermain.';
+        btn.textContent = auto ? 'MASUK LANDSCAPE' : 'OK, LANJUT';
+        prompt.hidden = false;
+      }
+      function hidePrompt() { prompt.hidden = true; }
+      async function enter() {
+        try {
+          if (!fsEl()) {
+            var req = root.requestFullscreen || root.webkitRequestFullscreen;
+            if (req) await req.call(root);
+          }
+        } catch (e) {}
+        try { if (canLock) await so.lock('landscape'); } catch (e) {}
+      }
+      btn.addEventListener('click', async function () { await enter(); hidePrompt(); });
+      document.addEventListener('fullscreenchange', function () {
+        if (fsEl()) {
+          if (inGame() && canLock) so.lock('landscape').catch(function () {});
+        } else {
+          unlock();
+          if (inGame()) showPrompt();
+        }
+      });
+      function onOrientation() { if (!mq.matches) hidePrompt(); }
+      if (mq.addEventListener) mq.addEventListener('change', onOrientation);
+      else if (mq.addListener) mq.addListener(onOrientation);
+      new MutationObserver(function () {
+        if (inGame()) showPrompt();
+        else { hidePrompt(); unlock(); }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      if (inGame()) showPrompt();
+    })();
+  </script>
 </body>
 </html>
