@@ -2,7 +2,7 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 class PlayerRegister(BaseModel):
-    player_number: int = Field(ge=1, le=999)
+    player_number: int = Field(ge=1, le=10)
     username: str = Field(min_length=3, max_length=30)
     full_name: str = Field(min_length=2, max_length=100)
     email: Optional[str] = None

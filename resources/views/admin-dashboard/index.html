@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OPERATION: SURABAYA — Command Center</title>
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
     
     <style>
@@ -98,17 +98,28 @@
         }
         .match-card-teams {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 8px;
+            grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+            gap: 10px;
             border-top: 1px solid var(--line);
             border-bottom: 1px solid var(--line);
             padding: 10px 0;
             font: 11px 'DM Mono', monospace;
         }
+        .match-card-team {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
         .match-card-teams span {
             display: block;
             font-size: 9px;
             color: var(--muted);
+        }
+        .match-card-team strong {
+            display: block;
+            overflow-wrap: anywhere;
+            line-height: 1.45;
         }
         .btn-enter-match {
             width: 100%;
@@ -807,7 +818,6 @@
             <a class="nav nav-sub disabled-nav" href="#overview" id="navOverview">· <span>Overview</span></a>
             <a class="nav nav-sub disabled-nav" href="#camera" id="navCamera">· <span>Camera</span></a>
         </div>
-        <a class="nav" href="#commsHostSection">🎙 <span>Tactical Comms</span></a>
         <a class="nav" href="history.html">↺ <span>Match History</span></a>
 
         <div class="side-bottom">
@@ -900,6 +910,7 @@
 
                 <div class="control-buttons">
                     <button type="button" class="btn-back-browse" id="backToBrowseBtn">← MATCH BROWSE</button>
+                    <button type="button" class="btn" id="toggleRequireGunBtn" style="background:rgba(163,230,53,0.12);border:1px solid var(--lime);color:var(--lime);">PROP SENJATA: ON</button>
                     <button class="btn start" id="startBtn">▶ START MATCH</button>
                     <button class="btn stop" id="stopBtn" disabled>■ END MATCH</button>
                     <button class="btn clear-log" id="deleteAllBtn">⌫ HAPUS ALL</button>
@@ -954,6 +965,19 @@
                         </div>
                     </div>
                 </div>
+            </section>
+
+            <!-- GHOST MODE WATCH: pemain yang sedang kebal (Ghost Mode / Rover) -->
+            <section class="ghost-watch hidden" id="ghostWatch" aria-live="polite">
+                <div class="ghost-watch-head">
+                    <span class="ghost-watch-icon" aria-hidden="true">👻</span>
+                    <div>
+                        <small>IMMUNITY MONITOR</small>
+                        <h2>GHOST MODE AKTIF</h2>
+                    </div>
+                    <b class="ghost-watch-count" id="ghostWatchCount">0 PEMAIN</b>
+                </div>
+                <div class="ghost-watch-list" id="ghostWatchList"></div>
             </section>
 
             <section class="overview-deck-section mode-carousel" id="overview">
@@ -1169,6 +1193,6 @@
     <script src="app.js?v=13"></script>
     <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-    <script src="comms-host.js?v=2"></script>
+    <script src="comms-host.js?v=10"></script>
 </body>
 </html>

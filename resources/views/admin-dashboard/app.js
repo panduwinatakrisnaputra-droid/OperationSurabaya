@@ -1,4 +1,5 @@
-const API_BASE = window.location.origin;
+const API_BASE = window.OPS_API_BASE || (window.location.protocol === 'file:' ? 'https://operationsurabaya.pipip.my.id' : window.location.origin);
+window.OPS_API_BASE = API_BASE;
 const WS_BASE = API_BASE.replace(/^http/, 'ws');
 window.OPS_API_BASE = API_BASE;
 
@@ -7,6 +8,8 @@ const stop = document.getElementById('stopBtn');
 const state = document.getElementById('matchState');
 const deleteAllBtn = document.getElementById('deleteAllBtn');
 const recenterMapBtn = document.getElementById('recenterMapBtn');
+const toggleRequireGunBtn = document.getElementById('toggleRequireGunBtn');
+let currentRequireGun = true;
 
 let currentMatch = null;
 let selectedMatchId = null;
@@ -136,7 +139,33 @@ function setSubMenuLocked(locked) {
     });
 }
 
+function escapeMatchHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+}
+
+function getMatchTeams(match) {
+    if (Array.isArray(match?.team_stats) && match.team_stats.length) {
+        return match.team_stats;
+    }
+    if (Array.isArray(match?.teams) && match.teams.length) {
+        return match.teams;
+    }
+
+    // Fallback untuk match lama yang belum memiliki konfigurasi match_teams.
+    return [
+        { team_code: 'RED', team_name: 'RED TEAM', team_color: '#EF4444', total_players: match?.red_players_count ?? match?.red_players ?? match?.red_count ?? 0 },
+        { team_code: 'BLUE', team_name: 'BLUE TEAM', team_color: '#3B82F6', total_players: match?.blue_players_count ?? match?.blue_players ?? match?.blue_count ?? 0 }
+    ].filter(team => Number(team.total_players) > 0 || ['RED', 'BLUE'].includes(team.team_code));
+}
+
 function renderMatchBrowseCards(matches = []) {
+    // Match Browse khusus room yang belum selesai: WAITING dan ACTIVE.
+    matches = (Array.isArray(matches) ? matches : []).filter(match =>
+        ['waiting', 'active'].includes(String(match?.status || 'waiting').toLowerCase())
+    );
+
     const container = document.getElementById('matchBrowseList');
     const countTag = document.getElementById('browseCountTag');
 
@@ -149,8 +178,8 @@ function renderMatchBrowseCards(matches = []) {
     if (!matches.length) {
         container.innerHTML = `
             <div class="browse-empty-box">
-                Belum ada match yang tersedia saat ini.<br>
-                Buat room/match terlebih dahulu lalu klik <strong>↻ REFRESH</strong>.
+                Belum ada room WAITING atau ACTIVE saat ini.<br>
+                Match yang sudah COMPLETED dapat dilihat di menu <strong>MATCH HISTORY</strong>.
             </div>
         `;
         return;
@@ -161,21 +190,23 @@ function renderMatchBrowseCards(matches = []) {
     matches.forEach(match => {
         const statusRaw = (match.status || 'waiting').toLowerCase();
         const isCompleted = statusRaw === 'completed';
+        const statusClass = statusRaw === 'active' ? 'active' : statusRaw === 'waiting' ? 'waiting' : 'completed';
+        const statusLabel = statusRaw === 'active' ? 'ACTIVE' : statusRaw === 'waiting' ? 'WAITING LOBBY' : 'COMPLETED';
+        const teams = getMatchTeams(match);
 
-        const statusClass = statusRaw === 'active'
-            ? 'active'
-            : statusRaw === 'waiting'
-                ? 'waiting'
-                : 'completed';
-
-        const statusLabel = statusRaw === 'active'
-            ? 'ACTIVE'
-            : statusRaw === 'waiting'
-                ? 'WAITING LOBBY'
-                : 'COMPLETED';
-
-        const redCount = match.red_players_count ?? match.red_count ?? '-';
-        const blueCount = match.blue_players_count ?? match.blue_count ?? '-';
+        const teamsMarkup = teams.map((team, index) => {
+            const name = team.team_name || team.name || `${team.team_code || `TEAM ${index + 1}`} TEAM`;
+            const count = Number(team.total_players ?? team.players_count ?? team.player_count ?? team.players?.length ?? 0);
+            const capacity = team.capacity == null ? '' : ` / ${Number(team.capacity)}`;
+            const colorCandidate = String(team.team_color || team.color || '#A3E635');
+            const color = /^#[0-9a-fA-F]{3,8}$/.test(colorCandidate) ? colorCandidate : '#A3E635';
+            return `
+                <div class="match-card-team" title="${escapeMatchHtml(name)}">
+                    <span>FACTION ${String(index + 1).padStart(2, '0')}</span>
+                    <strong style="color:${color};">${escapeMatchHtml(name)} (${count}${capacity})</strong>
+                </div>
+            `;
+        }).join('');
 
         const card = document.createElement('div');
         card.className = 'match-browse-card';
@@ -184,36 +215,26 @@ function renderMatchBrowseCards(matches = []) {
                 <div class="match-card-top">
                     <div>
                         <small style="font:9px 'DM Mono',monospace;color:var(--muted);">OPERATION MATCH</small>
-                        <div class="match-card-title">${match.match_name || 'Unnamed Match'}</div>
-                        <div class="match-card-id">ID: ${match.id}</div>
+                        <div class="match-card-title">${escapeMatchHtml(match.match_name || match.name || 'Unnamed Match')}</div>
+                        <div class="match-card-id">ID: ${escapeMatchHtml(match.id)}</div>
                     </div>
                     <span class="match-status-pill ${statusClass}">${statusLabel}</span>
                 </div>
 
                 <div class="match-card-teams" style="margin-top:12px;">
-                    <div>
-                        <span>FACTION 01</span>
-                        <strong style="color:var(--red);">RED TEAM (${redCount})</strong>
-                    </div>
-                    <div>
-                        <span>FACTION 02</span>
-                        <strong style="color:var(--blue);">BLUE TEAM (${blueCount})</strong>
-                    </div>
+                    ${teamsMarkup || '<div class="match-card-team"><span>TEAMS</span><strong>Belum ada konfigurasi tim</strong></div>'}
                 </div>
             </div>
 
             <button type="button" class="btn-enter-match ${isCompleted ? 'summary-mode' : ''}">
-                ${isCompleted ? '📊 VIEW MATCH SUMMARY' : '▶ ENTER MATCH'}
+                ▶ ENTER MATCH
             </button>
         `;
 
         const enterBtn = card.querySelector('.btn-enter-match');
         enterBtn.addEventListener('click', () => {
-            if (isCompleted) {
-                openPostMatchSummary(match);
-            } else {
-                enterMatchWorkspace(match);
-            }
+            if (isCompleted) openPostMatchSummary(match);
+            else enterMatchWorkspace(match);
         });
 
         container.appendChild(card);
@@ -530,6 +551,113 @@ async function openPostMatchSummary(match) {
 }
 
 // ==============================
+// GHOST MODE WATCH (pemain yang sedang kebal)
+// ==============================
+
+let lastHealthFetchedAt = 0;          // Date.now() saat /health terakhir diterima
+let knownGhostPlayerIds = new Set();  // untuk menyorot pemain yang BARU masuk Ghost Mode
+let ghostWatchMatchId = null;
+
+/** Sisa detik Ghost Mode (hitungan server bila ada, dikurangi waktu sejak /health diterima). */
+function ghostRemainingSeconds(p) {
+    if (!p || p.is_eliminated) return 0;
+    if (p.ghost_mode_remaining_seconds !== undefined && p.ghost_mode_remaining_seconds !== null) {
+        const elapsed = lastHealthFetchedAt ? (Date.now() - lastHealthFetchedAt) / 1000 : 0;
+        return Math.max(0, Math.ceil(Number(p.ghost_mode_remaining_seconds) - elapsed));
+    }
+    if (!p.ghost_mode_until) return 0;
+    const until = new Date(p.ghost_mode_until).getTime();
+    return Number.isNaN(until) ? 0 : Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+const formatMmSs = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
+/** Waktu lokal (ms) saat Ghost Mode berakhir: dipakai ticker hitung mundur. */
+const ghostExpiryMs = p => Date.now() + ghostRemainingSeconds(p) * 1000;
+
+function renderGhostWatch(healthPlayers = [], events = [], teams = [], matchId = null) {
+    const section = document.getElementById('ghostWatch');
+    const list = document.getElementById('ghostWatchList');
+    const count = document.getElementById('ghostWatchCount');
+    if (!section || !list) return;
+
+    if (matchId !== ghostWatchMatchId) {
+        knownGhostPlayerIds = new Set();
+        ghostWatchMatchId = matchId;
+    }
+
+    // Sumber kekebalan terakhir per pemain (Ghost Mode QR atau Rover) dari event log
+    const sourceMap = new Map();
+    for (const ev of events || []) {
+        if ((ev.event_type === 'ghost_mode_activated' || ev.event_type === 'rover_activated')
+            && ev.actor_player_id && !sourceMap.has(ev.actor_player_id)) {
+            sourceMap.set(ev.actor_player_id, ev.event_type === 'rover_activated' ? 'ROVER' : 'GHOST QR');
+        }
+    }
+    const colorMap = new Map((teams || []).map(t => [String(t.team_code || '').toUpperCase(), t.team_color || '#94A3B8']));
+
+    const ghosts = (healthPlayers || [])
+        .filter(p => ghostRemainingSeconds(p) > 0)
+        .sort((a, b) => ghostRemainingSeconds(a) - ghostRemainingSeconds(b));
+
+    section.classList.toggle('hidden', !ghosts.length);
+    if (count) count.textContent = `${ghosts.length} PEMAIN`;
+    list.innerHTML = '';
+
+    const currentIds = new Set();
+    ghosts.forEach(p => {
+        currentIds.add(p.player_id);
+        const remaining = ghostRemainingSeconds(p);
+        const color = colorMap.get(String(p.team_code || '').toUpperCase()) || '#94A3B8';
+
+        const item = document.createElement('div');
+        item.className = 'ghost-watch-item' + (knownGhostPlayerIds.has(p.player_id) ? '' : ' is-new');
+        item.style.setProperty('--team-color', color);
+
+        const who = document.createElement('div');
+        who.className = 'ghost-watch-who';
+        const name = document.createElement('strong');
+        name.textContent = `#${p.player_number ?? '-'} ${p.full_name || p.username || 'Player'}`;
+        const meta = document.createElement('small');
+        meta.textContent = `TIM ${p.team_code || '-'} · ${sourceMap.get(p.player_id) || 'GHOST MODE'} · HP ${p.current_health ?? '-'}`;
+        who.append(name, meta);
+
+        const timer = document.createElement('b');
+        timer.className = 'ghost-watch-timer';
+        timer.dataset.ghostExpiry = String(ghostExpiryMs(p));
+        timer.textContent = formatMmSs(remaining);
+
+        const bar = document.createElement('div');
+        bar.className = 'ghost-watch-bar';
+        const fill = document.createElement('i');
+        // durasi standar 180 dtk (Ghost Mode & Rover); dibatasi 100%
+        fill.style.width = `${Math.min(100, (remaining / 180) * 100)}%`;
+        fill.dataset.ghostExpiry = timer.dataset.ghostExpiry;
+        bar.appendChild(fill);
+
+        item.append(who, timer, bar);
+        list.appendChild(item);
+    });
+    knownGhostPlayerIds = currentIds;
+}
+
+/** Perbarui semua hitung mundur Ghost Mode tiap detik tanpa menunggu refresh 4 dtk. */
+function tickGhostCountdowns() {
+    const now = Date.now();
+    document.querySelectorAll('[data-ghost-expiry]').forEach(el => {
+        const remaining = Math.max(0, Math.ceil((Number(el.dataset.ghostExpiry) - now) / 1000));
+        if (el.tagName === 'I') {
+            el.style.width = `${Math.min(100, (remaining / 180) * 100)}%`;
+        } else if (el.classList.contains('ghost-status')) {
+            el.textContent = remaining > 0 ? `👻 GHOST MODE · ${formatMmSs(remaining)}` : 'ALIVE';
+        } else {
+            el.textContent = remaining > 0 ? formatMmSs(remaining) : 'BERAKHIR';
+        }
+    });
+}
+setInterval(tickGhostCountdowns, 1000);
+
+// ==============================
 // TEAM RENDER
 // ==============================
 
@@ -564,7 +692,9 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             : 0;
 
         const eliminated = health?.is_eliminated ?? false;
-        const healing = health?.is_healing ?? false;
+        const healing = (health?.is_healing || health?.is_pose_healing) ?? false;
+        const ghostSeconds = ghostRemainingSeconds(health);
+        const ghost = !eliminated && ghostSeconds > 0;
 
         const hpColor = eliminated
             ? 'var(--red)'
@@ -583,6 +713,7 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             border-left:3px solid ${color};
             background:#0d151e;
         `;
+        if (ghost) card.classList.add('player-card-ghost');
 
         const name = document.createElement('strong');
         name.textContent = player.full_name || player.username;
@@ -638,16 +769,22 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
 
         status.textContent = eliminated
             ? 'ELIMINATED'
-            : healing
-                ? 'HEALING'
-                : 'ALIVE';
+            : ghost
+                ? `👻 GHOST MODE · ${formatMmSs(ghostSeconds)}`
+                : healing
+                    ? (health?.is_pose_healing ? 'POSE HEALING DI BASE' : 'HEALING')
+                    : 'ALIVE';
+        if (ghost) {
+            status.classList.add('ghost-status');
+            status.dataset.ghostExpiry = String(ghostExpiryMs(health));
+        }
 
         status.style.cssText = `
             display:block;
             margin-top:8px;
             font:10px DM Mono,monospace;
             font-weight:bold;
-            color:${eliminated ? 'var(--red)' : healing ? '#f0b84b' : 'var(--lime)'};
+            color:${eliminated ? 'var(--red)' : ghost ? '#55cdff' : healing ? '#f0b84b' : 'var(--lime)'};
         `;
 
         card.append(name, meta, hpInfo, hpBackground, status);
@@ -655,7 +792,39 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
     });
 }
 
-function renderDynamicTeams(teams = [], healthMap = new Map()) {
+// Bar HP base per tim (data dari /api/matches/{id}/health -> bases)
+function buildTeamBaseHp(base) {
+    if (!base || base.base_health === null || base.base_health === undefined) return null;
+
+    const max = Number(base.base_max_health) || 300;
+    const hp = Math.max(0, Number(base.base_health) || 0);
+    const percent = Math.max(0, Math.min(100, (hp / max) * 100));
+    const destroyed = Boolean(base.destroyed) || hp <= 0;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'team-base-hp' + (destroyed ? ' is-destroyed' : percent <= 30 ? ' is-low' : '');
+
+    const info = document.createElement('div');
+    info.className = 'team-base-info';
+    const label = document.createElement('span');
+    label.textContent = 'BASE HP';
+    const value = document.createElement('strong');
+    value.textContent = destroyed ? 'HANCUR' : `${hp} / ${max}`;
+    info.append(label, value);
+
+    const track = document.createElement('div');
+    track.className = 'team-base-track';
+    const fill = document.createElement('div');
+    fill.className = 'team-base-fill';
+    fill.style.width = `${percent}%`;
+    track.appendChild(fill);
+
+    wrap.append(info, track);
+    return wrap;
+}
+
+function renderDynamicTeams(teams = [], healthMap = new Map(), bases = []) {
+    const baseMap = new Map((bases || []).map(base => [String(base.team_code || '').toUpperCase(), base]));
     const grid = document.getElementById('teamPanels');
     if (!grid) return;
     grid.innerHTML = '';
@@ -694,7 +863,10 @@ function renderDynamicTeams(teams = [], healthMap = new Map()) {
         empty.textContent = 'Belum ada pemain terhubung';
         const players = document.createElement('div');
         players.id = `teamPlayers-${code.replace(/[^a-z0-9_-]/gi, '-')}`;
-        panel.append(heading, empty, players);
+        const baseHp = buildTeamBaseHp(baseMap.get(String(code).toUpperCase()));
+        panel.append(heading);
+        if (baseHp) panel.append(baseHp);
+        panel.append(empty, players);
         grid.appendChild(panel);
         renderTeam(players.id, null, team, color, healthMap);
     });
@@ -796,7 +968,6 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
                     .bindPopup(`<strong>${team.team_name || team.team_code} BASE</strong>`);
             });
         }
-        const now = new Date();
 
         healthPlayers.forEach((p, idx) => {
             const stats = analyticsMap.get(p.player_id) || {};
@@ -820,8 +991,7 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
                 posLabel = `${teamInfo.team_name || p.team_code || 'TEAM'} · ESTIMATED POSITION`;
             }
 
-            const ghostExpiry = p.ghost_mode_until ? new Date(p.ghost_mode_until) : null;
-            const isGhost = ghostExpiry && !isNaN(ghostExpiry) && ghostExpiry > now && !p.is_eliminated;
+            const isGhost = ghostRemainingSeconds(p) > 0;
 
             const dotClasses = [
                 'player-dot-marker',
@@ -842,12 +1012,13 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
                     <strong style="color:${teamColor};">${playerName}</strong><br>
                     <span>TIM: ${p.team_code} · HP: ${p.current_health ?? 100}/${p.max_health ?? 100}</span><br>
                     <span>JARAK TEMPUH: <b>${dist.toFixed(2)} m</b></span><br>
+                    ${isGhost ? `<span style="color:#55cdff;font-weight:bold;">👻 GHOST MODE · ${formatMmSs(ghostRemainingSeconds(p))}</span><br>` : ''}
                     <small style="color:#8b949e;">${posLabel}</small>
                 </div>
             `;
 
             L.marker(coords, { icon: dotIcon })
-                .bindTooltip(`#${p.player_number ?? '-'} ${playerName}`, {
+                .bindTooltip(`${isGhost ? '👻 ' : ''}#${p.player_number ?? '-'} ${playerName}`, {
                     permanent: true,
                     direction: 'top',
                     offset: [0, -8],
@@ -883,6 +1054,23 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
 // MATCH STATUS
 // ==============================
 
+function renderRequireGunButton(requireGun, disabled = false) {
+    currentRequireGun = requireGun !== false;
+    if (!toggleRequireGunBtn) return;
+    toggleRequireGunBtn.disabled = disabled;
+    if (currentRequireGun) {
+        toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: ON';
+        toggleRequireGunBtn.style.borderColor = 'var(--lime)';
+        toggleRequireGunBtn.style.color = 'var(--lime)';
+        toggleRequireGunBtn.style.background = 'rgba(163, 230, 53, 0.12)';
+    } else {
+        toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: OFF';
+        toggleRequireGunBtn.style.borderColor = '#eab308';
+        toggleRequireGunBtn.style.color = '#eab308';
+        toggleRequireGunBtn.style.background = 'rgba(234, 179, 8, 0.12)';
+    }
+}
+
 function renderMatch(match) {
     currentMatch = match;
 
@@ -892,8 +1080,15 @@ function renderMatch(match) {
         if (state) state.textContent = 'NO MATCH DATA';
         if (start) start.disabled = true;
         if (stop) stop.disabled = true;
+        renderRequireGunButton(true, true);
         if (mapStatus) mapStatus.textContent = 'AWAITING DATA';
         return;
+    }
+
+    if (match.require_gun !== undefined) {
+        renderRequireGunButton(Boolean(match.require_gun), match.status === 'completed');
+    } else {
+        renderRequireGunButton(currentRequireGun, match.status === 'completed');
     }
 
     if (state) {
@@ -1086,6 +1281,7 @@ function renderPlayerAnalytics(players = [], teams = []) {
 // ==============================
 
 function clearDashboard() {
+    renderGhostWatch([], [], [], null);
     renderDynamicTeams([]);
     renderTeamMobility([], []);
     renderFieldMapAndTelemetry(null, [], [], [], []);
@@ -1128,18 +1324,22 @@ async function refreshDashboard() {
         }
 
         if (allMatchesRes.status === 'fulfilled') {
-            const rawList = Array.isArray(allMatchesRes.value?.data)
-                ? allMatchesRes.value.data
-                : Array.isArray(allMatchesRes.value?.matches)
-                    ? allMatchesRes.value.matches
-                    : Array.isArray(allMatchesRes.value)
-                        ? allMatchesRes.value
-                        : [];
+            // Endpoint /history mengembalikan { success, history: [...] }.
+            const rawList = Array.isArray(allMatchesRes.value?.history)
+                ? allMatchesRes.value.history
+                : Array.isArray(allMatchesRes.value?.data)
+                    ? allMatchesRes.value.data
+                    : Array.isArray(allMatchesRes.value?.matches)
+                        ? allMatchesRes.value.matches
+                        : Array.isArray(allMatchesRes.value)
+                            ? allMatchesRes.value
+                            : [];
 
             rawList.forEach(m => {
-                if (m && m.id && !matchMap.has(m.id)) {
-                    matchMap.set(m.id, m);
-                }
+                if (!m || !m.id) return;
+                // Gabungkan data /history ke record /current agar team_stats dari
+                // history tidak hilang ketika keduanya merujuk match yang sama.
+                matchMap.set(m.id, { ...(matchMap.get(m.id) || {}), ...m });
             });
         }
 
@@ -1156,12 +1356,22 @@ async function refreshDashboard() {
                     api(`/api/matches/${activeMatch.id}/events?limit=2000`)
                 ]);
 
-            const redPlayersList = lobbyResult.lobby?.red_team?.players || [];
-            const bluePlayersList = lobbyResult.lobby?.blue_team?.players || [];
+            // Lobby merupakan sumber kondisi anggota tim terkini untuk match yang sedang dibuka.
+            const liveTeams = Array.isArray(lobbyResult.lobby?.teams) ? lobbyResult.lobby.teams : [];
+            activeMatch.team_stats = liveTeams.map(team => ({
+                team_id: team.id,
+                team_code: team.team_code,
+                team_name: team.team_name,
+                team_color: team.team_color,
+                total_players: Number(team.total ?? team.total_players ?? team.players?.length ?? 0),
+                capacity: team.capacity
+            }));
+            activeMatch.total_players = Number(lobbyResult.lobby?.total_players ?? activeMatch.total_players ?? 0);
+            activeMatch.red_players_count = activeMatch.team_stats.find(team => team.team_code === 'RED')?.total_players ?? 0;
+            activeMatch.blue_players_count = activeMatch.team_stats.find(team => team.team_code === 'BLUE')?.total_players ?? 0;
 
-            activeMatch.red_players_count = redPlayersList.length;
-            activeMatch.blue_players_count = bluePlayersList.length;
-
+            // Match Browse hanya menampilkan WAITING dan ACTIVE.
+            // COMPLETED ditampilkan terpisah pada halaman Match History.
             renderMatchBrowseCards(browsedMatches);
 
             // Jika admin berada di halaman Match Browse atau Post-Match Summary, jangan masuk ke workspace aktif
@@ -1176,9 +1386,13 @@ async function refreshDashboard() {
             }
 
             renderMatch(activeMatch);
+            api(`/api/matches/${activeMatch.id}/require-gun`)
+                .then(res => renderRequireGunButton(res.require_gun, activeMatch.status === 'completed'))
+                .catch(() => {});
 
             const healthPlayers = healthResult.players || [];
             const events = eventResult.events || [];
+            lastHealthFetchedAt = Date.now();
 
             const playerNameMap = new Map();
             (lobbyResult.lobby?.teams || []).forEach(team => {
@@ -1210,9 +1424,9 @@ async function refreshDashboard() {
                 ])
             );
 
-            const configuredTeams = lobbyResult.lobby?.teams || [];
-            syncMatchCommsContext(activeMatch, configuredTeams);
-            renderDynamicTeams(configuredTeams, healthMap);
+        const configuredTeams = lobbyResult.lobby?.teams || [];
+        syncMatchCommsContext(activeMatch, configuredTeams);
+        renderDynamicTeams(configuredTeams, healthMap, healthResult.bases || []);
 
             try {
                 const analyticsResult = await api(
@@ -1321,6 +1535,26 @@ if (stop) {
         } catch (error) {
             alert(`Gagal mengakhiri pertandingan: ${error.message}`);
             await refreshDashboard();
+        }
+    });
+}
+
+if (toggleRequireGunBtn) {
+    toggleRequireGunBtn.addEventListener('click', async () => {
+        if (!currentMatch) return;
+        const nextValue = !currentRequireGun;
+        toggleRequireGunBtn.disabled = true;
+        try {
+            const res = await api(`/api/matches/${currentMatch.id}/require-gun`, {
+                method: 'POST',
+                body: JSON.stringify({ require_gun: nextValue })
+            });
+            const updated = res.require_gun !== undefined ? Boolean(res.require_gun) : nextValue;
+            currentMatch.require_gun = updated;
+            renderRequireGunButton(updated, currentMatch.status === 'completed');
+        } catch (error) {
+            alert(`Gagal mengubah aturan prop senjata: ${error.message}`);
+            renderRequireGunButton(currentRequireGun, currentMatch.status === 'completed');
         }
     });
 }

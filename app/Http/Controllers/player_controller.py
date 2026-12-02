@@ -117,8 +117,8 @@ def register_face_player(player: PlayerRegister):
     full_name = player.full_name.strip()
     email = player.email.strip().lower() if player.email else f"{username}@operation-surabaya.local"
 
-    if not 1 <= player_number <= 999:
-        raise HTTPException(status_code=422, detail="Player ID harus berupa angka 1 sampai 999.")
+    if not 1 <= player_number <= 10:
+        raise HTTPException(status_code=422, detail="Player ID harus berupa angka 1 sampai 10.")
 
     # Dapatkan descriptor
     if player.image_base64:
@@ -132,14 +132,6 @@ def register_face_player(player: PlayerRegister):
         )
 
     faces = _load_faces()
-
-    # Player ID harus unik secara global. Periksa data lokal terlebih dahulu.
-    for existing in faces:
-        if existing.get("player_number") is not None and int(existing["player_number"]) == player_number:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Player ID {player_number} sudah digunakan oleh pemain lain. Silakan pilih nomor berbeda."
-            )
 
     # Periksa keunikan wajah (apakah wajah sudah pernah terdaftar)
     for existing in faces:
@@ -162,19 +154,6 @@ def register_face_player(player: PlayerRegister):
     # terhadap dua registrasi bersamaan dengan nomor yang sama.
     player_id = str(uuid.uuid4())
     try:
-        duplicate = (
-            supabase.table("players")
-            .select("id")
-            .eq("player_number", player_number)
-            .limit(1)
-            .execute()
-        )
-        if duplicate.data:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Player ID {player_number} sudah digunakan. Silakan pilih nomor berbeda."
-            )
-
         supabase_res = (
             supabase.table("players")
             .insert({
@@ -193,8 +172,6 @@ def register_face_player(player: PlayerRegister):
         raise
     except Exception as exc:
         error_text = str(exc).lower()
-        if "player_number" in error_text and ("duplicate" in error_text or "unique" in error_text or "23505" in error_text):
-            raise HTTPException(status_code=409, detail=f"Player ID {player_number} sudah digunakan. Silakan pilih nomor berbeda.")
         if "player_number" in error_text and ("column" in error_text or "schema cache" in error_text or "does not exist" in error_text):
             raise HTTPException(status_code=500, detail="Kolom player_number belum tersedia. Jalankan player_number_migration.sql di Supabase terlebih dahulu.")
         raise HTTPException(status_code=500, detail=f"Gagal menyimpan pemain ke Supabase: {str(exc)}")

@@ -106,9 +106,10 @@ Pemain dapat berinteraksi dengan pos fisik di arena pertandingan menggunakan kam
 | Sistem QR | Lokasi Pemasangan | Format Payload | Efek Gameplay |
 | :--- | :--- | :--- | :--- |
 | **Weapon Upgrade** | Pos tersembunyi di arena | `OPS-WEAPON-UPGRADE:WS-001` | Upgrade level senjata dari Mk-1 (10 DMG) s/d Mk-4 (25 DMG). Tiap station hanya bisa discan 1x per pemain per match. |
-| **Ghost Mode** | Pos rahasia di arena | `OPS-GHOST-MODE:GM-001` | Pemain mendapatkan efek kebal (Immunity) dari semua tembakan selama 30 detik. 1x per match. |
-| **Healing Base** | Base masing-masing tim | `OPS-HEALING:BASE-RED` / `BASE-BLUE` | Pemulihan HP di base tim sendiri yang diverifikasi dengan QR station + Pose Validation. |
-| **Base Shutdown** | Base tim lawan | `OPS-BASE-SHUTDOWN:BASE-RED` / `BASE-BLUE` | Sabotase base lawan! Memicu countdown 10 detik. Jika berhasil bertahan, tim penyerang langsung memenangkan match! |
+| **Ghost Mode** | Pos rahasia di arena | `OPS-GHOST-MODE:GM-001` | Pemain mendapatkan efek kebal (Immunity) dari semua tembakan selama 3 menit. 1x per match. |
+| **Rover** | Pos netral di arena | `OPS-ROVER:RV-001` | Kebal 3 menit (mekanisme Ghost Mode). Tiap station Rover hanya bisa dipakai **satu pemain** per match. Discan lewat tombol **02 GHOST / ROVER**. |
+| **Base (Heal / Tembak)** | Base masing-masing tim | `OPS-HEALING:BASE-RED` / `BLUE` / `GREEN` / `YELLOW` | Tombol **03 SCAN BASE**. Base tim sendiri → **Pose Detection for Heal** (10 gerakan, +10 HP per gerakan yang lulus, tiap gerakan 1x per match). Base lawan → **mode tembak base**: HP base 300, damage = level senjata (10/15/20/25). Base HP 0 → tim tersebut kalah; tim terakhir yang base-nya berdiri menang. |
+| ~~Base Shutdown~~ | — | `OPS-BASE-SHUTDOWN:BASE-RED` / `BASE-BLUE` | **Diganti sistem Base HP.** Tombol SHUTDOWN BASE dihapus; QR lama ini tetap bisa dipindai lewat **03 SCAN BASE** dan berfungsi sama seperti QR Base (base lawan = tembak, base sendiri = heal). Tidak ada lagi menang instan lewat countdown. |
 
 ---
 
@@ -125,9 +126,8 @@ Seluruh aset QR code sudah disiapkan di folder `QR/`:
 3. **Healing Base Stations:**
    - Buka `QR/healing-qr/PRINT_HEALING_BASE_QR.pdf` dan cetak.
    - Pasang `BASE-RED.png` di markas tim Merah, dan `BASE-BLUE.png` di markas tim Biru.
-4. **Base Shutdown Sabotage Targets:**
-   - Cetak `QR/base-shutdown-qr/BASE-RED.png` (pasang di inti pertahanan base Red).
-   - Cetak `QR/base-shutdown-qr/BASE-BLUE.png` (pasang di inti pertahanan base Blue).
+4. **Base Shutdown (tidak wajib lagi):**
+   - Base kini berbasis HP; cukup pasang QR Base di poin 3. QR `QR/base-shutdown-qr/` yang sudah terlanjur dicetak boleh tetap dipasang — isinya diperlakukan sama dengan QR Base.
 
 ---
 
@@ -156,9 +156,11 @@ bash run.sh
 .venv\Scripts\uvicorn.exe main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- **API Base:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
-- **Interactive Swagger Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- **Health Check Endpoint:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+- **API Base:** [https://operationsurabaya.pipip.my.id](https://operationsurabaya.pipip.my.id)
+- **Player App:** [https://operationsurabaya.pipip.my.id/player-app/](https://operationsurabaya.pipip.my.id/player-app/)
+- **Admin Dashboard:** [https://operationsurabaya.pipip.my.id/admin-dashboard/](https://operationsurabaya.pipip.my.id/admin-dashboard/)
+- **Interactive Swagger Docs:** [https://operationsurabaya.pipip.my.id/docs](https://operationsurabaya.pipip.my.id/docs)
+- **Health Check Endpoint:** [https://operationsurabaya.pipip.my.id/health](https://operationsurabaya.pipip.my.id/health)
 
 ---
 
@@ -189,3 +191,30 @@ Jika ingin setup ulang database dari scratch, jalankan file SQL migration beriku
 2. `ghost_mode_migration.sql` — Tabel `ghost_mode_stations` dan `ghost_mode_scans`
 3. `base_shutdown_migration.sql` — Tabel `base_shutdown_stations` dan `base_shutdowns`
 4. `healing_system_migration.sql` — Tabel `healing_stations`
+5. `pose_heal_base_rover_migration.sql` — Kolom `match_teams.base_health`, tabel `pose_heal_moves`, `heal_amount` = 10, base GREEN/YELLOW, station Rover `RV-001` (**wajib** untuk fitur Base HP, Pose Heal, dan Rover)
+
+### Fitur Base HP, Pose Detection for Heal, dan Rover
+Digabung dari proyek simulasi (simulasi ai).
+- **Backend:** `gameplay_controller.py` (`attack_base`, `get_pose_heal_status`, `heal_player` dengan `pose_move`, Rover di `activate_ghost_mode_qr`); route baru `POST /api/matches/{id}/base/attack`, `POST /api/matches/{id}/pose-heal/session` dan `GET /api/matches/{id}/pose-heal/{player_id}`; `/health` kini juga mengirim `bases`.
+- **Player Portal:** folder `resources/views/player-app/pose-heal/` berisi modul pose (`poseHeal.js`, model KNN `proyek_militer_pose/web/model`, `pose_landmarker_lite.task`, video tutorial `Gerakan/`). Deteksi pose berjalan di browser pemain; video kamera tidak dikirim ke server. Butuh internet (MediaPipe dari CDN) dan HTTPS/localhost.
+- **Base Shutdown diganti Base HP:** tombol 04 SHUTDOWN BASE dihapus, endpoint `/base-shutdown/start|complete` mengembalikan HTTP 410 (`BASE_SHUTDOWN_ENABLED = False` di `gameplay_controller.py`), dan QR `OPS-BASE-SHUTDOWN:` diterima sebagai QR Base. Layar hasil match menampilkan alasan "Base X hancur (HP 0)".
+- **Zoom kamera scanner QR:** semua scanner (Weapon, Ghost/Rover, Scan Base, Base Shutdown) otomatis mendapat slider zoom + tombol −/+ + cubit (pinch) bila kamera HP mendukung zoom hardware (Chrome/Edge Android, sebagian Safari iOS 17+). Kode: `attachQrZoom` di `player-app/app.js`. Mode tembak base memakai penguncian QR 1,8 dtk (QR yang terlihat sekejap tetap bisa ditembak).
+- **Kunci QR 1,8 detik (semua scanner):** QR yang terbaca walau hanya sepersekian detik langsung diproses dan ditampilkan "✓ QR TERKUNCI" (bingkai hijau + hitung mundur) selama 1,8 dtk sejak terakhir terlihat. Scanner membaca 15 fps dan memakai pembaca QR bawaan HP (BarcodeDetector) bila tersedia. Kode: `markQrLock` / `qrScannerOptions` di `player-app/app.js`.
+- **Zoom kamera tembak (layar gameplay):** panel ZOOM di kiri bawah (slider, −/+, cubit dua jari). Kamera dengan zoom hardware → zoom asli; tanpa zoom hardware (webcam laptop) → zoom digital 1–4×: tampilan diperbesar dan frame yang dikirim ke detektor pistol/plat ikut dipotong, jadi musuh jauh lebih mudah terdeteksi. Kode: `attachGameplayZoom` & `captureGameplayFrameBase64` di `player-app/app.js`.
+- **Balik kamera depan / belakang:** tombol ⇄ di layar tembak (di atas panel ZOOM) dan di bawah kamera setiap scanner QR; hanya muncul bila perangkat punya ≥ 2 kamera. Pilihan diingat per bagian (`ops_game_facing`, `ops_qr_facing`). Panel Pose Heal punya tombol balik sendiri (default kamera depan).
+- **Pose Heal — gerakan acak:** scan QR base sendiri → server (`POST /api/matches/{id}/pose-heal/session`) mengacak **2 gerakan** dari 10 (tidak mengulang gerakan sesi sebelumnya). Tiap gerakan: animasi contoh → bersiap **5 dtk** → dinilai: **6 dtk gerakan benar (kumulatif) dalam jendela 10 dtk**. Gerakan lulus = **+5 HP** (`POST /heal` dengan `pose_session_id` + `pose_move`), jadi satu sesi maksimal **+10 HP**. Server menolak klaim di luar sesi, klaim ganda, dan klaim yang lebih cepat dari 10 dtk. Atur di `gameplay_controller.py` (`POSE_HEAL_*`) dan `pose-heal/config.js`. Tabel `pose_heal_moves` tidak dipakai lagi (tidak perlu migrasi baru).
+- **Alarm base diserang:** saat base tim sendiri ditembak, Player Portal menampilkan alarm layar penuh (kedip merah + kartu info HP base, tampil juga di atas panel Pose Heal), sirene Web Audio, dan getar. Tombol 🔊/🔇 di kartu alarm membisukan suara (diingat di browser).
+- **Info target Ghost Mode:** di layar tembak, bila plat yang terbidik milik pemain yang sedang Ghost Mode/Rover, muncul banner "PLAYER INI SEDANG GHOST MODE … kamu tidak bisa menembaknya" + sisa waktu; tombol tembak berubah menjadi GHOST dan tidak mengirim tembakan.
+- **Admin — Ghost Mode Aktif:** panel "GHOST MODE AKTIF" di atas panel tim menampilkan pemain yang sedang kebal (sumber Ghost QR/Rover, hitung mundur langsung); kartu pemain dan peta juga menandai 👻. `/health` kini mengirim `ghost_mode_active`, `ghost_mode_remaining_seconds` (dihitung server) dan `is_pose_healing`.
+- Model pose dilatih ulang oleh kelompok pose? Jalankan `python ekspor_web.py` di proyek pose, lalu salin ulang folder `web/model/` ke `pose-heal/proyek_militer_pose/web/model/`.
+
+## Revisi Player ID per Tim (Red/Blue)
+
+Sebelum menjalankan versi revisi, jalankan `player_id_team_scope_migration.sql` di Supabase SQL Editor. Player ID 1–10 sekarang boleh dipakai satu kali oleh tim Red dan satu kali oleh tim Blue dalam match yang sama. Nomor yang sama tidak boleh dipakai dua pemain pada tim yang sama. Nomor dapat digunakan kembali pada match lain.
+
+## Revisi Deteksi dan Gameplay
+
+- Sistem tembakan menggunakan deteksi plat tim + nomor pemain sebagai identitas target. Deteksi pistol/gun tidak menjadi syarat hit.
+- Frontend menggunakan endpoint `/detect-plate`. Endpoint lama `/detect-gun` tetap tersedia sebagai alias kompatibilitas, tetapi hasilnya sekarang berasal dari deteksi plat.
+- Event Ghost Mode/Rover, hit/kill, dan serangan base ditampilkan pada Event Log gameplay.
+- Panel komunikasi gameplay memakai chat di kiri dan Event Log di kanan; tombol mikrofon dibuat ringkas.

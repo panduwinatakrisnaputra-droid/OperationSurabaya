@@ -9,8 +9,14 @@ from app.Models.match import (
     BaseShutdownRequest,
     GhostModeScanRequest,
     WeaponUpgradeScanRequest,
+    BaseAttackRequest,
     PlayerMovementRequest,
+    BaseAttackRequest,
+    PlayerMovementRequest,
+    ToggleRequireGunRequest,
+    PoseHealSessionRequest,
 )
+
 from app.Http.Controllers import match_controller, gameplay_controller
 
 router = APIRouter(prefix="/api/matches", tags=["Matches & Gameplay"])
@@ -58,6 +64,19 @@ def update_player_health(match_id: str, data: HealthUpdate):
 async def heal_player(match_id: str, data: PlayerHealRequest):
     return await gameplay_controller.heal_player(match_id, data)
 
+@router.get("/{match_id}/pose-heal/{player_id}")
+def get_pose_heal_status(match_id: str, player_id: str):
+    return gameplay_controller.get_pose_heal_status(match_id, player_id)
+
+@router.post("/{match_id}/pose-heal/session")
+def start_pose_heal_session(match_id: str, data: PoseHealSessionRequest):
+    return gameplay_controller.start_pose_heal_session(match_id, data)
+
+@router.post("/{match_id}/detect-plate")
+def detect_plate(match_id: str, data: GunDetectRequest):
+    return gameplay_controller.detect_gun(match_id, data)
+
+# Legacy alias: route lama tetap aktif agar integrasi versi sebelumnya tidak rusak.
 @router.post("/{match_id}/detect-gun")
 def detect_gun(match_id: str, data: GunDetectRequest):
     return gameplay_controller.detect_gun(match_id, data)
@@ -66,11 +85,28 @@ def detect_gun(match_id: str, data: GunDetectRequest):
 def shoot_player(match_id: str, data: PlayerShootRequest):
     return gameplay_controller.shoot_player(match_id, data)
 
+@router.get("/{match_id}/require-gun")
+def get_require_gun_status(match_id: str):
+    return {
+        "success": True,
+        "match_id": match_id,
+        "require_gun": gameplay_controller._is_gun_required(match_id),
+    }
+
+@router.post("/{match_id}/require-gun")
+@router.patch("/{match_id}/require-gun")
+def toggle_require_gun(match_id: str, data: ToggleRequireGunRequest):
+    return gameplay_controller.set_match_require_gun(match_id, data.require_gun)
+
 @router.post("/{match_id}/movement")
 def record_movement(match_id: str, data: PlayerMovementRequest):
     return gameplay_controller.record_player_movement(match_id, data)
 
 # QR Tactical Objectives
+@router.post("/{match_id}/base/attack")
+def attack_base(match_id: str, data: BaseAttackRequest):
+    return gameplay_controller.attack_base(match_id, data)
+
 @router.post("/{match_id}/base-shutdown/start")
 def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
     return gameplay_controller.start_base_shutdown(match_id, data)
@@ -104,3 +140,7 @@ def clear_match_events(match_id: str):
 @router.get("/{match_id}/analytics")
 def get_match_analytics(match_id: str):
     return gameplay_controller.get_match_analytics(match_id)
+
+@router.get("/{match_id}/result")
+def get_match_result(match_id: str):
+    return gameplay_controller.get_match_result(match_id)

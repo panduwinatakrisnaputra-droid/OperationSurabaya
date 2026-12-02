@@ -19,8 +19,9 @@
   let sttActive = false;
   let lastInterimBuffer = '';
   let silenceTimer = null;
+  let isMinimizedInGameplay = false;
+  let latestMatchStatus = null;
 
-  // Gunakan base URL yang sama dengan app.js agar Socket.IO konsisten di semua port/tunnel
   const COMMS_SERVER_URL = window.OPS_API_BASE || window.location.origin;
   const socket = io(COMMS_SERVER_URL, {
     transports: ['websocket', 'polling'],
@@ -30,14 +31,26 @@
 
   function setStatus(msg, isError = false) {
     const el = $('commsPlayerStatus');
-    if (!el) return;
-    el.textContent = msg;
-    el.style.color = isError ? '#ff858a' : '#c7f36b';
+    if (el) {
+      el.textContent = msg;
+      el.style.color = isError ? '#ff858a' : '#c7f36b';
+    }
+    const gamePreview = $('gameplayCommsSttPreview');
+    if (gamePreview && isError) {
+      gamePreview.textContent = msg;
+      gamePreview.style.color = '#ff858a';
+    }
   }
 
   function setPreview(msg) {
     const preview = $('commsPlayerSttPreview');
     if (preview) preview.textContent = msg || '';
+
+    const gamePreview = $('gameplayCommsSttPreview');
+    if (gamePreview) {
+      gamePreview.style.color = '#c7f36b';
+      gamePreview.textContent = msg || 'Siap untuk komunikasi tim...';
+    }
   }
 
   function escapeHtml(str) {
@@ -75,6 +88,16 @@
     if (teamKey === 'green' || teamKey === 'hijau') return '#22c55e';
     if (teamKey === 'yellow' || teamKey === 'kuning') return '#eab308';
     return '#c7f36b';
+  }
+
+  function updatePanelCollapseUI() {
+    const panel = $('commsPlayerPanel');
+    const btn = $('commsPlayerToggleBtn');
+    if (!panel) return;
+    panel.classList.toggle('is-minimized', isMinimizedInGameplay);
+    if (btn) {
+      btn.textContent = isMinimizedInGameplay ? 'EXPAND RADIO' : 'MINIMIZE';
+    }
   }
 
   function extractPlayerAppContext(overrideCtx = null) {
@@ -180,9 +203,14 @@
       });
     }
 
+    const resolvedMatchStatus =
+      ctx?.matchStatus || ctx?.match?.status || latestMatchStatus || null;
+
     return {
       isInActiveSquad,
-      matchStatus: ctx?.matchStatus || ctx?.match?.status || null,
+      lobbyVisible,
+      gameplayVisible,
+      matchStatus: resolvedMatchStatus,
       roomCode,
       roomName,
       playerName,
@@ -190,6 +218,44 @@
       teamLabel: rawTeam ? rawTeam.toUpperCase() : teamKey.toUpperCase(),
       teamsConfig
     };
+  }
+
+  function isGameActive(info = null) {
+    const ctxInfo = info || extractPlayerAppContext();
+    return Boolean(ctxInfo.matchStatus === 'active' || ctxInfo.gameplayVisible);
+  }
+
+  function syncSttButtonsUI(active) {
+    const lobbyBtn = $('commsPlayerSttBtn');
+    if (lobbyBtn) {
+      lobbyBtn.textContent = active ? '⏹️ STOP AI SPEECH-TO-TEXT' : '🤖🎙️ MULAI AI SPEECH-TO-TEXT';
+      lobbyBtn.style.background = active ? '#c7f36b' : '';
+      lobbyBtn.style.color = active ? '#0a1017' : '';
+    }
+
+    const gameBtn = $('gameplaySttBtn');
+    if (gameBtn) {
+      gameBtn.textContent = active ? '⏹' : '🎙';
+      gameBtn.classList.toggle('is-recording', active);
+      gameBtn.title = active ? 'Hentikan mikrofon' : 'Aktifkan mikrofon';
+    }
+  }
+
+  function syncSttAvailabilityForGame(info = null) {
+    const ctxInfo = info || extractPlayerAppContext();
+    const gameFinished = ctxInfo.matchStatus === 'completed';
+
+    [$('commsPlayerSttBtn'), $('gameplaySttBtn')].forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = gameFinished;
+      btn.title = gameFinished
+        ? 'Pertandingan sudah selesai'
+        : 'AI Speech-to-Text siap digunakan';
+    });
+
+    if (gameFinished && sttActive) {
+      stopStt();
+    }
   }
 
   function renderTeamStats(teamStats = [], activeTeamKey = '') {
@@ -231,29 +297,43 @@
   }
 
   function appendChat(msg) {
-    const box = $('commsPlayerChatBox');
-    if (!box) return;
-    const item = document.createElement('div');
     const accent = getTeamAccent(msg.team);
-    item.style.cssText = `padding:6px 8px;margin-bottom:6px;border-left:2px solid ${accent};background:rgba(255,255,255,0.04);font-size:12px;`;
     const badge = msg.source === 'voice' ? '🤖🎙️ AI STT · ' : '💬 ';
-    item.innerHTML = `<div style="display:flex;justify-content:space-between;font-size:10px;opacity:0.75;">
-      <strong style="color:${accent};">${badge}${escapeHtml(msg.name)}</strong>
-      <span>${formatTime(msg.timestamp)}</span>
-    </div>
-    <div style="margin-top:2px;">${escapeHtml(msg.message)}</div>`;
-    box.appendChild(item);
-    box.scrollTop = box.scrollHeight;
+
+    // 1. Append ke Chat Box Lobby
+    const box = $('commsPlayerChatBox');
+    if (box) {
+      const item = document.createElement('div');
+      item.style.cssText = `padding:6px 8px;margin-bottom:6px;border-left:2px solid ${accent};background:rgba(255,255,255,0.04);font-size:12px;`;
+      item.innerHTML = `<div style="display:flex;justify-content:space-between;font-size:10px;opacity:0.75;">
+        <strong style="color:${accent};">${badge}${escapeHtml(msg.name)}</strong>
+        <span>${formatTime(msg.timestamp)}</span>
+      </div>
+      <div style="margin-top:2px;">${escapeHtml(msg.message)}</div>`;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    // 2. Append ke Feed In-Game Gameplay
+    const gameBox = $('gameplayCommsChatBox');
+    if (gameBox) {
+      const gItem = document.createElement('div');
+      gItem.style.cssText = `padding:4px 6px;border-left:2px solid ${accent};background:rgba(255,255,255,0.06);font-size:11px;line-height:1.35;`;
+      gItem.innerHTML = `<strong style="color:${accent};">${badge}${escapeHtml(msg.name)}:</strong> <span>${escapeHtml(msg.message)}</span>`;
+      gameBox.appendChild(gItem);
+      gameBox.scrollTop = gameBox.scrollHeight;
+    }
   }
 
   function appendNotice(text) {
-    const box = $('commsPlayerChatBox');
-    if (!box) return;
-    const item = document.createElement('div');
-    item.style.cssText = 'padding:4px 8px;margin-bottom:5px;font-size:11px;opacity:0.65;text-align:center;';
-    item.textContent = `— ${text} —`;
-    box.appendChild(item);
-    box.scrollTop = box.scrollHeight;
+    [$('commsPlayerChatBox'), $('gameplayCommsChatBox')].forEach((box) => {
+      if (!box) return;
+      const item = document.createElement('div');
+      item.style.cssText = 'padding:3px 6px;margin-bottom:4px;font-size:10px;opacity:0.75;text-align:center;color:#c7f36b;';
+      item.textContent = `— ${text} —`;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    });
   }
 
   function enforceUnmutedAdminAudio(el) {
@@ -288,6 +368,9 @@
     socket.emit('send_text', { message: clean, source: 'voice' });
     lastInterimBuffer = '';
     setPreview('✅ Terkirim: "' + clean + '"');
+
+    const gameInput = $('gameplayChatInput');
+    if (gameInput) gameInput.value = '';
   }
 
   function stopStt() {
@@ -303,12 +386,7 @@
       } catch (_) {}
       recognition = null;
     }
-    const btn = $('commsPlayerSttBtn');
-    if (btn) {
-      btn.textContent = '🤖🎙️ MULAI AI SPEECH-TO-TEXT';
-      btn.style.background = '';
-      btn.style.color = '';
-    }
+    syncSttButtonsUI(false);
     setPreview('');
   }
 
@@ -316,6 +394,12 @@
     if (sttActive) {
       stopStt();
       setStatus('AI Speech-to-Text dinonaktifkan.');
+      return;
+    }
+
+    const ctxInfo = extractPlayerAppContext();
+    if (ctxInfo.matchStatus === 'completed') {
+      setStatus('Pertandingan sudah selesai. Speech-to-Text tidak dapat diaktifkan.', true);
       return;
     }
 
@@ -367,6 +451,11 @@
       if (interimText.trim()) {
         lastInterimBuffer = interimText.trim();
         setPreview(`Mendengarkan: "${lastInterimBuffer}..."`);
+
+        // Tampilkan hasil sementara ke text box in-game secara real-time
+        const gameInput = $('gameplayChatInput');
+        if (gameInput) gameInput.value = lastInterimBuffer;
+
         silenceTimer = setTimeout(() => {
           if (lastInterimBuffer.trim()) sendVoiceTranscript(lastInterimBuffer);
         }, 1800);
@@ -404,16 +493,16 @@
       sttActive = true;
       lastInterimBuffer = '';
       recognition.start();
-      const btn = $('commsPlayerSttBtn');
-      if (btn) {
-        btn.textContent = '⏹️ STOP AI SPEECH-TO-TEXT';
-        btn.style.background = '#c7f36b';
-        btn.style.color = '#0a1017';
-      }
+      syncSttButtonsUI(true);
       setPreview('🎙️ Menyiapkan mikrofon...');
-      setStatus('AI Speech-to-Text aktif. Ucapkan pesan taktis untuk tim Anda.');
+      setStatus(
+        isGameActive(ctxInfo)
+          ? 'LIVE OPERATION · AI Speech-to-Text aktif. Ucapkan pesan taktis untuk tim Anda.'
+          : 'AI Speech-to-Text aktif. Ucapkan pesan taktis untuk tim Anda.'
+      );
     } catch (err) {
       sttActive = false;
+      syncSttButtonsUI(false);
       setStatus('Gagal memulai Speech-to-Text: ' + err.message, true);
     }
   }
@@ -429,6 +518,7 @@
       currentTeam = null;
       joinedSignature = '';
     }
+    latestMatchStatus = null;
     disconnectAdminAudio();
     stopStt();
   }
@@ -448,11 +538,28 @@
       panel.classList.remove('hidden');
     }
 
-    // Hentikan STT jika match sudah completed namun tetap tampilkan log chat
+    panel.classList.toggle('is-gameplay-hud', Boolean(info.gameplayVisible));
+    if (!info.gameplayVisible && isMinimizedInGameplay) {
+      isMinimizedInGameplay = false;
+    }
+    updatePanelCollapseUI();
+
+    const gameTeamBadge = $('gameplayCommsTeamBadge');
+    if (gameTeamBadge && info.teamLabel) {
+      gameTeamBadge.textContent = `${info.teamLabel} RADIO`;
+      gameTeamBadge.style.color = getTeamAccent(info.teamKey);
+    }
+
     if (info.matchStatus === 'completed') {
       if (sttActive) stopStt();
       setStatus('Pertandingan selesai · Riwayat komunikasi tim tersedia.');
+    } else if (info.matchStatus === 'active' || info.gameplayVisible) {
+      if (!sttActive) {
+        setStatus(`LIVE OPERATION · AI Speech-to-Text & Radio Tim Siap (${info.teamLabel})`);
+      }
     }
+
+    syncSttAvailabilityForGame(info);
 
     const teamsSig = (info.teamsConfig || []).map((t) => `${t.code}:${t.max_players}`).join(',');
     const sig = `${info.roomCode}|${info.teamKey}|${info.playerName}|${teamsSig}`;
@@ -484,25 +591,67 @@
   socket.on('player_joined', (data) => {
     currentRoomId = data.room_id;
     currentTeam = data.team;
+    latestMatchStatus = data.match_status || latestMatchStatus;
+
     if (data.player_token) {
       playerToken = data.player_token;
       localStorage.setItem(PLAYER_TOKEN_KEY, playerToken);
     }
 
+    const teamText = `${data.room_id} · ${data.team_label || data.team.toUpperCase()}`;
     const badge = $('commsPlayerTeamTag');
     if (badge) {
-      badge.textContent = `${data.room_id} · ${data.team_label || data.team.toUpperCase()}`;
+      badge.textContent = teamText;
       badge.style.color = getTeamAccent(data.team);
+    }
+
+    const gameBadge = $('gameplayCommsTeamBadge');
+    if (gameBadge) {
+      gameBadge.textContent = teamText;
+      gameBadge.style.color = getTeamAccent(data.team);
     }
 
     const box = $('commsPlayerChatBox');
     if (box) box.innerHTML = '';
+    const gameBox = $('gameplayCommsChatBox');
+    if (gameBox) gameBox.innerHTML = '';
+
     (data.messages || []).forEach(appendChat);
     renderRoster(data.players || []);
     renderTeamStats(data.team_stats || [], data.team);
-    setStatus(`Radio Tim Terhubung · ${data.team_label || data.team.toUpperCase()}`);
+
+    if (data.match_status === 'active') {
+      setStatus(`LIVE OPERATION · AI Speech-to-Text & Radio Tim Siap (${data.team_label || data.team.toUpperCase()})`);
+    } else {
+      setStatus(`Radio Tim Terhubung · ${data.team_label || data.team.toUpperCase()}`);
+    }
+
+    syncSttAvailabilityForGame({
+      ...extractPlayerAppContext(),
+      matchStatus: data.match_status || latestMatchStatus
+    });
 
     socket.emit('player_voice_token_request');
+  });
+
+  socket.on('match_status_changed', (data) => {
+    if (!data || (data.room_id && currentRoomId && data.room_id !== currentRoomId)) return;
+    latestMatchStatus = data.match_status || latestMatchStatus;
+
+    if (data.match_status === 'active') {
+      setStatus('🔥 PERTANDINGAN DIMULAI · AI Speech-to-Text & Radio Tim Siap!');
+      syncSttAvailabilityForGame({
+        ...extractPlayerAppContext(),
+        matchStatus: 'active'
+      });
+    } else if (data.match_status === 'completed') {
+      if (sttActive) stopStt();
+      setStatus('Pertandingan selesai · Riwayat komunikasi tim tersedia.');
+      syncSttAvailabilityForGame({
+        ...extractPlayerAppContext(),
+        matchStatus: 'completed'
+      });
+    }
   });
 
   socket.on('room_roster', (data) => {
@@ -553,27 +702,43 @@
   });
   socket.on('message_error', (err) => setStatus(err?.message || 'Error Pesan', true));
 
-  // Event langsung dari app.js setiap kali state Lobby / Gameplay berubah
   window.addEventListener('ops-player-state-sync', (event) => {
     syncCommsWithPlayerState(event?.detail?.context || null);
   });
 
-  // UI Bindings & Observer Fallback
-  document.addEventListener('DOMContentLoaded', () => {
-    $('commsPlayerSttBtn')?.addEventListener('click', toggleStt);
+  function sendTextFromInput(inputId) {
+    const input = $(inputId);
+    const text = (input?.value || '').trim();
+    if (!text) return;
+    socket.emit('send_text', { message: text, source: 'text' });
+    input.value = '';
+  }
 
-    $('commsPlayerSendBtn')?.addEventListener('click', () => {
-      const input = $('commsPlayerChatInput');
-      const text = (input?.value || '').trim();
-      if (!text) return;
-      socket.emit('send_text', { message: text, source: 'text' });
-      input.value = '';
+  document.addEventListener('DOMContentLoaded', () => {
+    $('commsPlayerToggleBtn')?.addEventListener('click', () => {
+      isMinimizedInGameplay = !isMinimizedInGameplay;
+      updatePanelCollapseUI();
     });
 
+    // Tombol STT Lobby & Tombol STT In-Game
+    $('commsPlayerSttBtn')?.addEventListener('click', toggleStt);
+    $('gameplaySttBtn')?.addEventListener('click', toggleStt);
+
+    // Kirim Teks Lobby
+    $('commsPlayerSendBtn')?.addEventListener('click', () => sendTextFromInput('commsPlayerChatInput'));
     $('commsPlayerChatInput')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        $('commsPlayerSendBtn')?.click();
+        sendTextFromInput('commsPlayerChatInput');
+      }
+    });
+
+    // Kirim Teks In-Game
+    $('gameplaySendBtn')?.addEventListener('click', () => sendTextFromInput('gameplayChatInput'));
+    $('gameplayChatInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendTextFromInput('gameplayChatInput');
       }
     });
 

@@ -1192,3 +1192,1011 @@
   .weapon-qr-divider { margin: 10px 0; }
   .weapon-qr-modal [id$="Reader"] { width: min(100%, 46vh); }
 }
+
+/* ===== MATCH RESULT SCREEN ===== */
+.match-result-overlay {
+  position: absolute; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  padding: 12px;
+  background: rgba(3, 6, 10, .985);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.match-result-card {
+  --result-color: #8493a2;
+  width: min(1000px, 100%);
+  margin: auto;
+  padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+  background: #0d1210;
+  border: 1px solid #1f2a23;
+  font-family: 'DM Mono', monospace;
+  color: var(--text);
+}
+.match-result-banner {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 14px 18px;
+  background: #1d1517;
+  background: color-mix(in srgb, var(--result-color) 14%, #0c1010);
+  border-left: 3px solid var(--result-color);
+}
+.match-result-banner h2 {
+  margin: 0;
+  font: 500 clamp(26px, 5vw, 34px)/1.1 'DM Mono', monospace;
+  letter-spacing: 2px;
+  color: var(--result-color);
+  color: color-mix(in srgb, var(--result-color) 72%, #fff);
+}
+.match-result-banner p { margin: 6px 0 0; font-size: 12px; letter-spacing: .5px; color: var(--muted); }
+.match-result-duration { text-align: right; flex-shrink: 0; }
+.match-result-duration strong { display: block; font: 500 clamp(22px, 4vw, 28px)/1.1 'DM Mono', monospace; letter-spacing: 1px; color: #fff; }
+.match-result-duration span { display: block; margin-top: 4px; font-size: 11px; letter-spacing: 1.5px; color: var(--muted); }
+
+.match-result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.match-result-box { padding: 12px 14px 14px; border: 1px solid #263a22; background: #0a0f0d; min-width: 0; }
+.match-result-box h3 { margin: 0 0 14px; font: 500 12px 'DM Mono', monospace; letter-spacing: 1.5px; color: #9aa89d; }
+
+.match-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.match-stat-grid strong { display: block; font: 500 clamp(22px, 3.6vw, 28px)/1.1 'DM Mono', monospace; color: #fff; }
+.match-stat-grid span { display: block; margin-top: 4px; font-size: 12px; letter-spacing: 1px; color: #8d9a90; }
+
+.match-scoreboard { list-style: none; margin: 0; padding: 0; }
+.match-scoreboard li {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 0; border-bottom: 1px solid #1c2620;
+  font-size: 15px;
+}
+.match-scoreboard li:last-child { border-bottom: 0; }
+.match-scoreboard .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #64748b; }
+.match-scoreboard .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-scoreboard .score { font-size: 15px; color: #fff; }
+.match-scoreboard li.me .name { color: var(--lime); }
+.match-scoreboard .mvp {
+  padding: 1px 7px; border: 1px solid var(--lime); color: var(--lime);
+  font-size: 12px; letter-spacing: .5px; background: rgba(199, 243, 107, .08);
+}
+.match-scoreboard-empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+.match-scoreboard-note { margin: 10px 0 0; text-align: right; font-size: 12px; color: #8d9a90; }
+
+.match-result-detail { border: 1px solid #263a22; background: #0a0f0d; }
+.match-detail-scroll { overflow-x: auto; }
+.match-result-detail table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 520px; }
+.match-result-detail th, .match-result-detail td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid #1c2620; }
+.match-result-detail th:first-child, .match-result-detail td:first-child,
+.match-result-detail th:nth-child(2), .match-result-detail td:nth-child(2) { text-align: left; }
+.match-result-detail th { font-weight: 500; letter-spacing: 1px; color: #8d9a90; font-size: 11px; }
+.match-result-detail tr.me td { color: var(--lime); }
+.match-result-detail tr:last-child td { border-bottom: 0; }
+
+.match-result-error { margin: 0; padding: 8px 10px; font-size: 12px; color: #fca5a5; border: 1px solid #5b2a2a; background: #1a0f10; }
+
+.match-result-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.match-result-btn {
+  padding: 14px 12px; cursor: pointer; text-align: center;
+  font: 500 13px 'DM Mono', monospace; letter-spacing: 1px;
+}
+.match-result-btn.outline { background: transparent; border: 1px solid #3c5a2c; color: var(--lime); }
+.match-result-btn.outline:hover { background: rgba(199, 243, 107, .08); }
+.match-result-btn.primary { background: #c3f45f; background: var(--lime); border: 1px solid var(--lime); color: #10170a; }
+.match-result-btn.primary:hover { background: #d8ff8a; }
+.match-result-btn:disabled { opacity: .55; cursor: wait; }
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .match-result-grid, .match-result-actions { grid-template-columns: 1fr; }
+  .match-result-banner { flex-direction: column; align-items: flex-start; }
+  .match-result-duration { text-align: left; }
+}
+@media (max-height: 460px) {
+  .match-result-overlay { padding: 6px; align-items: flex-start; }
+  .match-result-card { padding: 10px; gap: 8px; }
+  .match-result-banner { padding: 10px 14px; }
+  .match-result-box { padding: 10px 12px; }
+  .match-result-box h3 { margin-bottom: 8px; }
+  .match-stat-grid { gap: 8px 12px; }
+  .match-scoreboard li { padding: 4px 0; }
+}
+
+/* ==========================================================
+   HUD GAMEPLAY RINGKAS (v12)
+   - HP + senjata kecil di kiri atas
+   - GPS / CAM / tim jadi satu pill di kanan atas + ikon menu
+   - Target picker, jam, footer, label LIVE CAMERA disembunyikan
+   ========================================================== */
+#gameplayPanel .gameplay-topbar,
+#gameplayPanel .gameplay-footer,
+#gameplayPanel .target-picker { display: none !important; }
+
+/* kiri atas */
+#gameplayPanel .gameplay-left-panel {
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  width: min(168px, 40vw);
+  gap: 4px;
+}
+#gameplayPanel .gameplay-left-panel .gameplay-health {
+  padding: 4px 6px;
+  background: rgba(5, 10, 15, .7);
+  border-width: 1px;
+  border-left-width: 2px;
+  box-shadow: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+#gameplayPanel .gameplay-left-panel .health-info {
+  display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px;
+}
+#gameplayPanel .gameplay-left-panel .health-info span { font-size: 9px; letter-spacing: .5px; }
+#gameplayPanel .gameplay-left-panel .health-info strong { font-size: 10px; }
+#gameplayPanel .gameplay-left-panel .health-bar { height: 4px; }
+#gameplayPanel .gameplay-left-panel .health-status:not(.healing):not(.eliminated) { display: none; }
+#gameplayPanel .gameplay-left-panel .health-status { margin-top: 3px; font-size: 8px; }
+#gameplayPanel .gameplay-left-panel .ghost-mode-indicator { margin-top: 3px; padding: 2px 5px; font-size: 8px; gap: 4px; }
+#gameplayPanel .gameplay-left-panel .ghost-mode-indicator strong { font-size: 9px; }
+
+#gameplayPanel .weapon-hud {
+  position: static;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 3px 6px;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(5, 10, 15, .7);
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-left: 2px solid var(--lime);
+  box-shadow: none;
+  pointer-events: none;
+}
+#gameplayPanel .weapon-hud-main { flex: 1; min-width: 0; gap: 0; }
+#gameplayPanel .weapon-hud-main .weapon-kicker,
+#gameplayPanel .weapon-hud-main #weaponLevel,
+#gameplayPanel .weapon-damage span { display: none; }
+#gameplayPanel .weapon-hud-main strong {
+  display: block; font: 700 10px 'DM Mono', monospace; letter-spacing: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#gameplayPanel .weapon-damage strong { font: 700 11px 'DM Mono', monospace; color: var(--lime); white-space: nowrap; }
+#gameplayPanel .weapon-damage strong::after { content: ' DMG'; font-size: 8px; opacity: .7; }
+
+/* kanan atas */
+#gameplayPanel .hud-topright {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 25;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+#gameplayPanel .hud-status-pill {
+  display: flex; align-items: center; gap: 8px;
+  height: 28px; padding: 0 8px;
+  background: rgba(5, 10, 15, .7);
+  border: 1px solid rgba(255, 255, 255, .25);
+}
+#gameplayPanel .hud-status-pill:has(.team-badge.red)  { border-color: rgba(255, 90, 90, .65); }
+#gameplayPanel .hud-status-pill:has(.team-badge.blue) { border-color: rgba(90, 160, 255, .65); }
+#gameplayPanel .hud-status-pill .camera-status {
+  font-size: 0 !important; line-height: 1; max-width: none !important;
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 0 !important; padding: 0; background: none;
+}
+#gameplayPanel .hud-status-pill .camera-status::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, #ffd24a);
+}
+#gameplayPanel .hud-status-pill .camera-status::after {
+  content: attr(data-label); font: 10px/1 'DM Mono', monospace; letter-spacing: .5px; color: #d9e6dc;
+}
+#gameplayPanel .hud-status-pill .camera-status[data-state="ok"]   { --dot: #00ff88; }
+#gameplayPanel .hud-status-pill .camera-status[data-state="warn"] { --dot: #ffd24a; }
+#gameplayPanel .hud-status-pill .camera-status[data-state="err"]  { --dot: #ff4d4d; }
+#gameplayPanel .hud-status-pill .team-badge {
+  padding: 0 0 0 8px; background: none; border: 0; border-left: 1px solid rgba(255, 255, 255, .25);
+  backdrop-filter: none; font: 700 10px/1 'DM Mono', monospace; letter-spacing: .5px;
+}
+
+/* tombol menu (ikon) + panel menu */
+#gameplayPanel .hud-topright .gameplay-action-dropdown { width: auto; }
+#gameplayPanel .hud-menu-btn {
+  width: 30px; height: 28px; min-height: 0; padding: 0; justify-content: center; gap: 0;
+}
+#gameplayPanel .hud-menu-btn .game-actions-icon { border: 0; width: auto; height: auto; font-size: 17px; }
+#gameplayPanel .hud-topright .gameplay-action-menu {
+  left: auto; right: 0; width: 240px; min-width: 0;
+  max-height: calc(100vh - 56px);
+  max-height: calc(100dvh - 56px);
+}
+#gameplayPanel .menu-player {
+  display: block; margin: 0 0 2px; padding: 0 2px 6px;
+  color: var(--muted); font: 10px 'DM Mono', monospace; letter-spacing: .5px;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+}
+#gameplayPanel .gameplay-action-stack .menu-util-button {
+  border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .06); color: #e8eee9;
+}
+#gameplayPanel .gameplay-action-stack .menu-logout-button {
+  border: 1px solid rgba(255, 105, 105, .8); background: rgba(190, 45, 55, .2); color: #ffaaaa;
+}
+
+/* tombol tembak: tanpa footer, rapatkan ke pojok */
+#gameplayPanel .gameplay-controls {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* saat menu terbuka: sembunyikan tombol FIRE agar tidak tertimpa/kepencet, dan rapatkan item menu */
+#gameplayPanel.menu-open .gameplay-controls { visibility: hidden; }
+#gameplayPanel .gameplay-action-stack { gap: 4px; }
+#gameplayPanel .gameplay-action-stack button { min-height: 30px; padding: 4px 10px; }
+
+/* ── SCAN BASE: mode tembak base (Base HP, digabung dari "simulasi ai") ── */
+.base-attack-panel { margin: 14px 0; padding: 16px; border: 1px solid rgba(255,107,107,.45); border-radius: 12px; background: rgba(90,22,22,.28); color: #ffecec; display: grid; gap: 8px; }
+.base-attack-panel strong { letter-spacing: .08em; font-size: .85rem; }
+.base-attack-hp { height: 10px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.12); }
+.base-attack-hp div { width: 100%; height: 100%; background: #ff6b6b; transition: width .25s; }
+#baseAttackHpText { font: 11px 'DM Mono', monospace; color: #ffc9c9; }
+.base-attack-lock { font: 10px 'DM Mono', monospace; letter-spacing: 1px; color: #8493a2; }
+.base-attack-lock.locked { color: #c7f36b; }
+.base-attack-button { width: 100%; padding: 14px; border: 0; background: #ff5c5c; color: #210404; font: 700 12px 'DM Mono', monospace; letter-spacing: 1.5px; cursor: pointer; }
+.base-attack-button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ── ZOOM KAMERA SCANNER QR (dari "simulasi ai") ── */
+.qr-zoom { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font: 10px 'DM Mono', monospace; letter-spacing: 1px; color: #c7f36b; }
+.qr-zoom-range { flex: 1; min-width: 90px; accent-color: #c7f36b; }
+.qr-zoom-btn { width: 32px; height: 32px; flex: none; background: #0a1118; border: 1px solid #314253; color: #edf2f5; font: 700 16px Inter, Arial, sans-serif; cursor: pointer; }
+.qr-zoom-val { min-width: 42px; text-align: right; color: #edf2f5; font-variant-numeric: tabular-nums; }
+.qr-zoom-note { color: #8493a2; letter-spacing: 0; line-height: 1.5; }
+
+/* ===== Kunci QR 1,8 detik (lock hold) — semua scanner QR ===== */
+#weaponQrReader, #ghostQrReader, #healingQrReader, #baseShutdownReader { position: relative; }
+.qr-locked { outline: 3px solid #00ff88; outline-offset: -3px; box-shadow: 0 0 18px rgba(0, 255, 136, .45); }
+.qr-lock {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5;
+  padding: 6px 10px; border-radius: 8px; text-align: center;
+  font: 700 12px/1.3 'DM Mono', monospace; letter-spacing: .04em; color: #00170c;
+  background: rgba(0, 255, 136, .92); pointer-events: none;
+}
+
+/* ===== Keterangan zoom scanner QR: lebih jelas ===== */
+.qr-zoom .qr-zoom-note { font-size: 11px; color: #c9d4de; }
+.qr-zoom .qr-zoom-unsupported {
+  display: block; width: 100%; padding: 6px 9px;
+  border: 1px dashed #6b7c8c; background: rgba(255, 210, 74, .07); color: #ffd24a;
+}
+
+/* ===== ZOOM KAMERA TEMBAK (kiri bawah, seberang tombol FIRE) ===== */
+#gameplayPanel .game-zoom {
+  position: absolute; z-index: 40; margin: 0;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(330px, calc(100% - 130px));
+  padding: 6px 9px; gap: 6px;
+  background: rgba(5, 10, 8, .72); border: 1px solid rgba(199, 243, 107, .45);
+  backdrop-filter: blur(3px);
+}
+#gameplayPanel .game-zoom .qr-zoom-range { min-width: 60px; }
+#gameplayPanel .game-zoom .qr-zoom-btn { width: 30px; height: 30px; }
+#gameplayPanel .game-zoom .qr-zoom-val { min-width: 36px; }
+#gameplayPanel .game-zoom-mode { flex: none; padding: 2px 5px; font: 700 9px 'DM Mono', monospace; letter-spacing: .5px; border: 1px solid currentColor; }
+#gameplayPanel .game-zoom[data-mode="hardware"] .game-zoom-mode { color: #00ff88; }
+#gameplayPanel .game-zoom[data-mode="digital"] .game-zoom-mode { color: #ffd24a; }
+#gameplayPanel.menu-open .game-zoom { visibility: hidden; }
+#gameplayCamera { transition: transform .12s ease-out; }
+@media (max-width: 420px) {
+  #gameplayPanel .game-zoom .qr-zoom-label { display: none; }
+  #gameplayPanel .game-zoom { padding: 5px 6px; gap: 4px; width: calc(100% - 120px); }
+  #gameplayPanel .game-zoom .qr-zoom-range { min-width: 36px; }
+  #gameplayPanel .game-zoom .qr-zoom-btn { width: 26px; height: 26px; }
+}
+
+/* ===== Tombol balik kamera depan / belakang ===== */
+.cam-flip-btn {
+  padding: 7px 11px; cursor: pointer;
+  font: 700 10px 'DM Mono', monospace; letter-spacing: 1px;
+  color: #9be4ff; background: rgba(70, 180, 255, .14); border: 1px solid #77d8ff;
+}
+.cam-flip-btn:active { transform: translateY(1px); }
+.qr-zoom.qr-flip { margin-top: 6px; }
+#gameplayPanel .game-flip {
+  position: absolute; z-index: 40;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 52px);
+  background: rgba(5, 10, 18, .72); backdrop-filter: blur(3px);
+}
+#gameplayPanel.menu-open .game-flip { visibility: hidden; }
+@media (max-width: 420px) {
+  #gameplayPanel .game-flip { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 46px); font-size: 9px; padding: 6px 9px; }
+}
+
+/* ==========================================================
+   BASE HP DI HUD (v18) + popup base diserang
+   ========================================================== */
+#gameplayPanel .gameplay-left-panel .base-hp { margin-top: 5px; }
+#gameplayPanel .gameplay-left-panel .base-hp .health-info span { color: var(--base-color, #9fb0a3); }
+#gameplayPanel .gameplay-left-panel .base-hp .health-info { margin-bottom: 3px; }
+#gameplayPanel .base-hp-fill { background: var(--base-color, var(--lime)); }
+#gameplayPanel .base-hp-fill.low { background: var(--red, #ff5d65); animation: base-hp-pulse 1s ease-in-out infinite; }
+#gameplayPanel .base-hp.base-hit { animation: base-hit-flash .7s ease-out; }
+@keyframes base-hp-pulse { 50% { opacity: .45; } }
+@keyframes base-hit-flash {
+  0%   { background: rgba(255, 93, 101, .55); box-shadow: 0 0 0 2px rgba(255, 93, 101, .9); }
+  100% { background: transparent; box-shadow: 0 0 0 0 rgba(255, 93, 101, 0); }
+}
+
+/* popup "base diserang": jangan menutupi HUD kiri atas / pill kanan atas saat landscape */
+@media (orientation: landscape) {
+  #gameplayPanel .base-defense-notification {
+    width: min(400px, calc(100% - 390px));
+    min-width: 280px;
+  }
+}
+
+/* ==================================
+   IN-GAME TACTICAL STT & CHAT HUD
+   ================================== */
+.gameplay-comms-hud {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 96px;
+  z-index: 25;
+  max-width: 520px;
+  background: rgba(10, 16, 23, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(199, 243, 107, 0.35);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.gameplay-comms-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+}
+
+.gameplay-comms-badge {
+  color: #c7f36b;
+  font-weight: 700;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.gameplay-comms-preview {
+  color: #edf2f5;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gameplay-comms-feed {
+  max-height: 92px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  padding-right: 4px;
+}
+
+.gameplay-comms-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gameplay-stt-btn {
+  background: rgba(199, 243, 107, 0.16);
+  color: #c7f36b;
+  border: 1px solid #c7f36b;
+  padding: 10px 12px;
+  font: 700 11px 'DM Mono', monospace;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gameplay-stt-btn.is-recording {
+  background: #c7f36b;
+  color: #0a1017;
+  animation: pulseStt 1.2s infinite;
+}
+
+.gameplay-comms-controls input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(9, 13, 18, 0.9);
+  border: 1px solid #314253;
+  color: #ffffff;
+  padding: 10px 12px;
+  font: 12px 'Inter', sans-serif;
+  outline: none;
+}
+
+.gameplay-comms-controls input:focus {
+  border-color: #c7f36b;
+}
+
+.gameplay-send-btn {
+  background: #c7f36b;
+  color: #0a1017;
+  border: 0;
+  padding: 10px 14px;
+  font: 700 11px 'DM Mono', monospace;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@keyframes pulseStt {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+/* OPERATION SURABAYA — compact tactical communication + event log */
+.gameplay-comms-layout {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.9fr);
+  gap: 12px;
+  align-items: stretch;
+  width: 100%;
+}
+.gameplay-chat-panel, .gameplay-event-panel {
+  min-width: 0;
+  border: 1px solid var(--line, #263342);
+  background: rgba(9, 15, 22, .96);
+  padding: 10px;
+}
+.gameplay-chat-panel { display: flex; flex-direction: column; }
+.gameplay-comms-layout .gameplay-comms-feed {
+  height: 148px;
+  min-height: 110px;
+  overflow-y: auto;
+  border: 1px solid rgba(255,255,255,.09);
+  background: rgba(4, 9, 14, .75);
+  margin: 8px 0;
+}
+.gameplay-comms-layout .gameplay-comms-controls { display: flex; gap: 7px; align-items: center; }
+.gameplay-comms-layout .gameplay-stt-btn {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 38px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+}
+.gameplay-comms-layout .gameplay-comms-controls input { min-width: 0; flex: 1; }
+.gameplay-event-heading {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 8px; padding: 2px 1px 9px; border-bottom: 1px solid var(--line, #263342);
+  font: 700 11px 'DM Mono', monospace; letter-spacing: .8px; color: #c7f36b;
+}
+.gameplay-event-heading small { color: #8493a2; font-size: 9px; }
+.gameplay-event-feed { height: 204px; overflow-y: auto; padding-top: 5px; }
+.gameplay-event-item {
+  display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 7px;
+  padding: 7px 5px; border-bottom: 1px solid rgba(255,255,255,.06);
+  font: 10px/1.45 'DM Mono', monospace; color: #dce5ec;
+}
+.gameplay-event-item time { color: #7f91a2; font-size: 9px; }
+.gameplay-event-item.event-danger span { color: #ff777d; }
+.gameplay-event-item.event-warning span { color: #ffc45e; }
+.gameplay-event-item.event-special span { color: #c7f36b; }
+.gameplay-event-item.event-combat span { color: #8ecbff; }
+.gameplay-event-empty { color: #7f91a2; font: 10px 'DM Mono', monospace; text-align: center; padding: 25px 8px; }
+@media (max-width: 760px) {
+  .gameplay-comms-layout { grid-template-columns: 1fr; }
+  .gameplay-event-feed { height: 145px; }
+}
+
+.gameplay-toast {
+  position: absolute; z-index: 80; top: 76px; left: 50%; transform: translateX(-50%);
+  width: min(520px, calc(100% - 28px)); padding: 12px 15px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: rgba(11, 20, 29, .97); border: 1px solid #c7f36b;
+  box-shadow: 0 12px 35px rgba(0,0,0,.38); color: #edf2f5;
+}
+.gameplay-toast.hidden { display: none !important; }
+.gameplay-toast-title { color: #c7f36b; font: 800 12px 'DM Mono', monospace; letter-spacing: .8px; }
+.gameplay-toast-message { color: #cbd5df; font-size: 12px; line-height: 1.45; }
+.gameplay-toast.toast-warning { border-color: #fbbf24; }
+.gameplay-toast.toast-warning .gameplay-toast-title { color: #fbbf24; }
+.gameplay-toast.toast-danger { border-color: #fb7185; }
+.gameplay-toast.toast-danger .gameplay-toast-title { color: #fb7185; }
+/* Full-width HUD so chat and event log sit side-by-side without covering the whole arena. */
+.gameplay-comms-hud.gameplay-comms-layout {
+  max-width: none;
+  width: auto;
+  max-height: 270px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(250px, .85fr);
+  padding: 8px;
+  gap: 8px;
+}
+.gameplay-comms-layout .gameplay-chat-panel,
+.gameplay-comms-layout .gameplay-event-panel { padding: 8px; }
+.gameplay-comms-layout .gameplay-comms-feed { height: 105px; min-height: 80px; }
+.gameplay-comms-layout .gameplay-event-feed { height: 160px; }
+@media (max-width: 760px) {
+  .gameplay-comms-hud.gameplay-comms-layout {
+    max-height: 310px;
+    grid-template-columns: 1fr;
+    bottom: 82px;
+  }
+  .gameplay-comms-layout .gameplay-comms-feed { height: 75px; min-height: 65px; }
+  .gameplay-comms-layout .gameplay-event-feed { height: 90px; }
+}
+
+
+/* ==========================================================
+   COMMS HUD: MIC SENDIRI + TEKS CHAT TERPISAH (kiri)
+   - Mic: satu tombol bulat, berdiri sendiri (tanpa kotak/label)
+   - Teks chat: melayang di atas mic, tanpa kotak, hilang sendiri
+   - Event log: 3 baris di kanan atas, hilang sendiri
+   Atur posisi lewat variabel di bawah.
+   ========================================================== */
+
+#gameplayCommsHud {
+  --mic-left: 12px;
+  --mic-bottom: 172px;               /* di atas tombol kamera depan & zoom */
+  --chat-width: clamp(170px, 40vw, 250px);
+
+  position: static !important;
+  display: block !important;
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  pointer-events: none !important;
+}
+/* Pembungkus dibuang, isinya tetap hidup */
+#gameplayCommsHud > section,
+#gameplayCommsHud .gameplay-comms-head,
+#gameplayCommsHud .gameplay-comms-controls {
+  display: contents !important;
+}
+
+/* Hanya mic yang tersisa: label, status, input, kirim disembunyikan */
+#gameplayCommsTeamBadge,
+#gameplayCommsSttPreview,
+#gameplayChatInput,
+#gameplaySendBtn {
+  display: none !important;
+}
+
+/* ---------- MIC ---------- */
+#gameplaySttBtn {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  position: absolute !important;
+  left: var(--mic-left) !important;
+  bottom: var(--mic-bottom) !important;
+  right: auto !important;
+  top: auto !important;
+  z-index: 25;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(10, 16, 23, 0.85) !important;
+  color: #c7f36b !important;
+  border: 1.5px solid #c7f36b !important;
+  font-size: 20px;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: auto !important;
+}
+#gameplaySttBtn.is-recording {
+  background: #c7f36b !important;
+  color: #0a1017 !important;
+  animation: micPulse 1.2s infinite;
+}
+#gameplaySttBtn:disabled { opacity: 0.45; }
+@keyframes micPulse { 0%,100% { opacity: 1; } 50% { opacity: .72; } }
+
+/* ---------- TEKS CHAT: terpisah dari mic, tanpa kotak ---------- */
+#gameplayCommsChatBox {
+  position: absolute !important;
+  left: var(--mic-left) !important;
+  bottom: calc(var(--mic-bottom) + 54px) !important;
+  top: auto !important;
+  right: auto !important;
+  z-index: 24;
+  width: var(--chat-width) !important;
+  display: flex !important;
+  flex-direction: column;
+  gap: 2px;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+#gameplayCommsChatBox > div {
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  overflow: hidden;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+  color: #fff;
+  text-align: left !important;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  word-break: break-word;
+  animation: chatLife 12s ease forwards;
+}
+#gameplayCommsChatBox > div:nth-last-child(n+5) { display: none !important; } /* max 4 baris */
+#gameplayCommsChatBox > div > strong::before { content: "[Team] "; }
+#gameplayCommsChatBox > div > span { color: #fff; }
+/* Notifikasi sistem (tanpa nama) = kuning */
+#gameplayCommsChatBox > div:not(:has(strong)) {
+  color: #ffd75e !important;
+  opacity: 1 !important;
+}
+@keyframes chatLife {
+  0%   { opacity: 0; max-height: 60px; transform: translateY(6px); }
+  5%   { opacity: 1; max-height: 60px; transform: none; }
+  88%  { opacity: 1; max-height: 60px; }
+  100% { opacity: 0; max-height: 0; }
+}
+
+/* ---------- EVENT LOG: feed kanan atas, tanpa kotak ---------- */
+#gameplayCommsHud > aside { display: contents !important; }
+#gameplayCommsHud .gameplay-event-heading,
+#gameplayCommsHud .gameplay-event-empty { display: none !important; }
+
+#gameplayEventLog {
+  display: flex !important;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  position: absolute !important;
+  top: 76px !important;      /* di bawah bar GPS/CAM */
+  right: 12px !important;
+  left: auto !important;
+  z-index: 24;
+  width: min(300px, 48vw) !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  pointer-events: none !important;
+}
+#gameplayEventLog .gameplay-event-item {
+  display: flex !important;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 0 !important;
+  border: 0 !important;
+  background: none !important;
+  overflow: hidden;
+  text-align: right;
+  font: 11px/1.4 'DM Mono', monospace;
+  color: #edf2f5;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  animation: eventLife 8s ease forwards;
+}
+#gameplayEventLog .gameplay-event-item:nth-child(n+4) { display: none !important; }
+#gameplayEventLog .gameplay-event-item time { color: #9fb0bf; font-size: 11px; }
+#gameplayEventLog .event-danger  span { color: #ff777d; }
+#gameplayEventLog .event-warning span { color: #ffc45e; }
+#gameplayEventLog .event-special span { color: #c7f36b; }
+#gameplayEventLog .event-combat  span { color: #8ecbff; }
+
+@keyframes eventLife {
+  0%   { opacity: 0; max-height: 48px; transform: translateX(8px); }
+  6%   { opacity: 1; max-height: 48px; transform: none; }
+  85%  { opacity: 1; max-height: 48px; }
+  100% { opacity: 0; max-height: 0; padding: 0; }
+}
+
+@media (max-height: 520px) {
+  #gameplayCommsHud { --mic-bottom: 96px; }
+}
+@media (max-width: 700px) {
+  #gameplayEventLog { top: 64px !important; right: 8px !important; }
+}
+
+/* ---------- PROMPT LANDSCAPE ---------- */
+.landscape-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 8, 14, 0.92);
+}
+.landscape-prompt[hidden] { display: none; }
+.landscape-prompt-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 320px;
+  text-align: center;
+  color: #edf2f5;
+  font: 13px/1.5 'DM Mono', monospace;
+}
+.landscape-prompt-icon {
+  font-size: 44px;
+  line-height: 1;
+  color: #c7f36b;
+  animation: landscapeSpin 2.4s ease-in-out infinite;
+}
+.landscape-prompt-card p { margin: 0; }
+.landscape-prompt-card button {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 1px solid #c7f36b;
+  border-radius: 6px;
+  background: #c7f36b;
+  color: #0a1017;
+  font: 700 13px/1 'DM Mono', monospace;
+  letter-spacing: .04em;
+  cursor: pointer;
+}
+@keyframes landscapeSpin {
+  0%, 20% { transform: rotate(0deg); }
+  70%, 100% { transform: rotate(90deg); }
+}
+
+
+/* ==========================================================
+   MODAL SCAN QR (Weapon Upgrade, Ghost/Rover, Scan Base, Base Shutdown)
+   Landscape: kamera di KIRI, info + tombol di KANAN, tanpa scroll ke bawah.
+   Portrait tetap tersusun ke bawah seperti semula.
+   ========================================================== */
+@media (orientation: landscape) {
+  .weapon-qr-modal {
+    align-items: center !important;
+    overflow: hidden !important;
+    padding: 8px !important;
+  }
+  .weapon-qr-modal .weapon-qr-dialog {
+    --qr-size: calc(100vh - 124px);
+    --qr-size: calc(100dvh - 124px);
+    --qr-size: min(46vw, calc(100dvh - 124px));
+
+    width: min(100%, 900px) !important;
+    max-width: none !important;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    display: grid !important;
+    grid-template-columns: var(--qr-size) minmax(0, 1fr);
+    grid-template-rows: repeat(9, min-content) 1fr;
+    column-gap: 14px;
+    row-gap: 0;
+    align-items: start;
+    overflow-y: auto;            /* jaring pengaman saja; normalnya tidak perlu scroll */
+  }
+
+  /* Kolom kanan: semua isi biasa */
+  .weapon-qr-modal .weapon-qr-dialog > * { grid-column: 2; min-width: 0; }
+
+  /* Kolom kiri: kamera + baris zoom/flip di bawahnya */
+  .weapon-qr-modal .weapon-qr-dialog > [id$="Reader"] {
+    grid-column: 1;
+    grid-row: 1 / span 10;
+    width: var(--qr-size) !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+  }
+  .weapon-qr-modal .weapon-qr-dialog > .qr-zoom {
+    grid-column: 1;
+    width: var(--qr-size);
+    margin: 6px 0 0;
+  }
+
+  /* Rapatkan isi kolom kanan agar muat di layar pendek */
+  .weapon-qr-head h2 { font-size: 19px; margin: 2px 0 0; }
+  .weapon-qr-close { width: 32px; height: 32px; font-size: 22px; }
+  .weapon-qr-help { margin: 6px 0; font-size: 11px; line-height: 1.4; }
+  .weapon-qr-divider { display: none; }
+  .weapon-qr-file-label { margin: 6px 0 4px; font-size: 10px; }
+  .weapon-qr-dialog input[type=file] { padding: 6px; }
+  .weapon-qr-modal-status { margin: 6px 0; min-height: 0; line-height: 1.4; }
+  .weapon-qr-cancel { padding: 9px; }
+  .base-attack-panel { margin: 4px 0 !important; padding: 8px 10px !important; gap: 4px !important; }
+  .base-attack-button { padding: 8px !important; }
+  .base-shutdown-countdown { font-size: 26px; padding: 4px; }
+}
+
+
+/* ==========================================================
+   LOGIN / REGISTER: satu layar penuh di landscape, tanpa scroll ke bawah
+   (hanya HP/layar pendek; desktop tidak berubah)
+   - hero, footer disembunyikan; topbar dirampingkan
+   - judul + tab LOGIN/REGISTER satu baris
+   - kamera di kiri, form di kanan; form register jadi 2 kolom
+   ========================================================== */
+@media (orientation: landscape) and (max-height: 700px) {
+  body:has(#loginPanel:not(.hidden)) { min-height: 100vh; min-height: 100dvh; }
+  body:has(#loginPanel:not(.hidden)) .hero,
+  body:has(#loginPanel:not(.hidden)) footer { display: none !important; }
+  body:has(#loginPanel:not(.hidden)) .topbar { height: 40px; }
+  body:has(#loginPanel:not(.hidden)) .topbar .brand small { display: none; }
+  body:has(#loginPanel:not(.hidden)) .brand-mark { width: 26px; height: 26px; font-size: 17px; }
+  body:has(#loginPanel:not(.hidden)) .shell { max-width: none; padding: 8px 14px; }
+
+  body:has(#loginPanel:not(.hidden)) #loginPanel {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+    margin: 0;
+    padding: 10px 14px;
+  }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .section-head { margin: 0 0 8px; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .section-head .eyebrow { display: none; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .section-head h2 { font-size: 22px; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .auth-tabs { margin: 0 0 8px; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .auth-tab { padding: 8px 16px; }
+
+  body:has(#loginPanel:not(.hidden)) #loginPanel .login-grid {
+    grid-column: 1 / -1;
+    --cam-w: min(46vw, calc((100vh - 130px) * 4 / 3));
+    --cam-w: min(46vw, calc((100dvh - 130px) * 4 / 3));
+    grid-template-columns: var(--cam-w) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .scan-box { min-height: 0 !important; }
+  body:has(#loginPanel:not(.hidden)) .camera-perm-icon { font-size: 24px; }
+  body:has(#loginPanel:not(.hidden)) .camera-perm-prompt p { font-size: 11px; margin: 4px 0; }
+  body:has(#loginPanel:not(.hidden)) .camera-perm-prompt button { padding: 8px 12px; }
+
+  /* Form */
+  body:has(#loginPanel:not(.hidden)) .form-area { justify-content: flex-start; }
+  body:has(#loginPanel:not(.hidden)) .form-area label { margin: 0 0 3px; font-size: 10px; }
+  body:has(#loginPanel:not(.hidden)) .form-area input { padding: 8px 10px; margin-bottom: 6px; }
+  body:has(#loginPanel:not(.hidden)) .form-area .btn { padding: 10px 14px; }
+  body:has(#loginPanel:not(.hidden)) .form-area .hint { margin: 6px 0 0; font-size: 10px; line-height: 1.4; }
+  body:has(#loginPanel:not(.hidden)) .face-login-intro p { margin: 0 0 8px; font-size: 11px; line-height: 1.4; }
+
+  /* Register: 2 kolom */
+  body:has(#loginPanel:not(.hidden)) #registerFields:not(.hidden) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
+    align-items: end;
+  }
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(1) { grid-column: 1; grid-row: 1; }   /* label Player ID */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(2) { grid-column: 1; grid-row: 2; }   /* input Player ID */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(4) { grid-column: 2; grid-row: 1; }   /* label Username */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(5) { grid-column: 2; grid-row: 2; }   /* input Username */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(6) { grid-column: 1; grid-row: 3; }   /* label Nama */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(7) { grid-column: 1; grid-row: 4; }   /* input Nama */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(8) { grid-column: 2; grid-row: 3; }   /* label Email */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(9) { grid-column: 2; grid-row: 4; }   /* input Email */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(3) { grid-column: 1 / -1; grid-row: 5; font-size: 9px; margin: 0 0 6px; } /* hint Player ID */
+  body:has(#loginPanel:not(.hidden)) #registerFields > .biometric-box { grid-column: 1 / -1; grid-row: 6; margin: 0 0 6px; }
+  body:has(#loginPanel:not(.hidden)) #registerFields > .biometric-box label { display: none; }
+  body:has(#loginPanel:not(.hidden)) #registerFields > #registerBtn { grid-column: 1 / -1; grid-row: 7; }
+  body:has(#loginPanel:not(.hidden)) #registerFields > #registerHint { display: none; }
+  body:has(#loginPanel:not(.hidden)) .biometric-indicator { padding: 6px 10px; font-size: 0.75rem; }
+}
+
+/* =====================================================================
+   GHOST MODE TARGET — info di tampilan tembak utama
+   ===================================================================== */
+.ghost-target-banner {
+  position: absolute; z-index: 45; left: 50%; bottom: 18%; transform: translateX(-50%);
+  width: min(520px, calc(100% - 28px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 15px;
+  border: 1px solid rgba(85, 205, 255, .85); border-left: 4px solid #55cdff; border-radius: 8px;
+  background: rgba(6, 22, 34, .92); color: #e7f7ff;
+  box-shadow: 0 0 28px rgba(85, 205, 255, .35), 0 12px 32px rgba(0, 0, 0, .45);
+  backdrop-filter: blur(4px); pointer-events: none;
+}
+.ghost-target-banner.hidden { display: none !important; }
+.ghost-target-banner.pulse { animation: ghost-banner-pulse .5s ease-out 2; }
+.ghost-target-icon { flex: 0 0 auto; font-size: 30px; line-height: 1; animation: ghost-float 1.6s ease-in-out infinite; }
+.ghost-target-title { display: block; color: #8fe0ff; font: 800 12px 'DM Mono', monospace; letter-spacing: 1px; }
+.ghost-target-message { margin: 4px 0 0; color: #d6f2ff; font: 12px/1.45 'DM Mono', monospace; }
+@keyframes ghost-float { 50% { transform: translateY(-4px); } }
+@keyframes ghost-banner-pulse {
+  0% { transform: translateX(-50%) scale(1); }
+  40% { transform: translateX(-50%) scale(1.05); box-shadow: 0 0 46px rgba(85, 205, 255, .7); }
+  100% { transform: translateX(-50%) scale(1); }
+}
+.gun-box.ghost { border-style: dashed !important; box-shadow: 0 0 18px rgba(85, 205, 255, .55); animation: ghostPulse .8s ease-in-out infinite alternate; }
+.shoot-button.ghost-target {
+  opacity: 1; filter: none;
+  background: linear-gradient(135deg, #0e3a52, #145b7d) !important;
+  border-color: #55cdff !important; color: #e7f7ff !important;
+  box-shadow: 0 0 22px rgba(85, 205, 255, .45);
+}
+@media (max-width: 700px) {
+  .ghost-target-banner { bottom: 22%; padding: 10px 12px; gap: 9px; }
+  .ghost-target-icon { font-size: 24px; }
+  .ghost-target-title { font-size: 10px; }
+  .ghost-target-message { font-size: 10px; }
+}
+
+/* =====================================================================
+   ALARM BASE DISERANG — visual layar penuh (di atas panel Pose Heal)
+   ===================================================================== */
+.base-alarm { position: fixed; inset: 0; z-index: 10100; pointer-events: none; }
+.base-alarm.hidden { display: none !important; }
+.base-alarm-vignette {
+  position: absolute; inset: 0;
+  box-shadow: inset 0 0 0 4px rgba(255, 50, 60, .9), inset 0 0 140px 30px rgba(255, 30, 45, .55);
+  animation: base-alarm-pulse 1s ease-in-out infinite;
+}
+.base-alarm.hit .base-alarm-vignette { animation: base-alarm-flash .35s ease-out 1, base-alarm-pulse 1s ease-in-out .35s infinite; }
+.base-alarm-card {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 14px 12px 16px;
+  border: 1px solid rgba(255, 105, 105, .9); border-left: 5px solid #ff3b46; border-radius: 9px;
+  background: rgba(40, 8, 12, .97); color: #fff; pointer-events: auto;
+  box-shadow: 0 0 40px rgba(255, 40, 50, .45), 0 16px 40px rgba(0, 0, 0, .5);
+}
+.base-alarm.hit .base-alarm-card { animation: base-alarm-shake .45s cubic-bezier(.36, .07, .19, .97) 1; }
+.base-alarm-icon {
+  flex: 0 0 38px; height: 38px; display: grid; place-items: center; border-radius: 50%;
+  background: #ff3b46; color: #2a0508; font-size: 22px; font-weight: 900;
+  animation: base-alarm-blink .6s steps(2, start) infinite;
+}
+.base-alarm-body { flex: 1; min-width: 0; }
+.base-alarm-title { display: block; color: #ff8a91; font: 900 14px 'DM Mono', monospace; letter-spacing: 1.2px; }
+.base-alarm-message { margin: 4px 0 8px; color: #fde4e6; font: 12px/1.5 'DM Mono', monospace; }
+.base-alarm-hp { height: 8px; border-radius: 6px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.base-alarm-hp[hidden] { display: none; }
+.base-alarm-hp i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #fbbf24); transition: width .4s ease; }
+.base-alarm-hp.low i { background: linear-gradient(90deg, #ff3b46, #ff7a7f); }
+.base-alarm-meta { display: block; margin-top: 6px; color: #f5b5b9; font: 10px 'DM Mono', monospace; letter-spacing: .5px; }
+.base-alarm-actions { display: flex; flex-direction: column; gap: 6px; }
+.base-alarm-actions button {
+  width: 32px; height: 32px; padding: 0; display: grid; place-items: center;
+  border: 1px solid rgba(255, 255, 255, .25); border-radius: 6px; background: rgba(255, 255, 255, .06);
+  color: #fff; font-size: 16px; cursor: pointer;
+}
+.base-alarm.destroyed .base-alarm-card { border-left-color: #fff; background: rgba(20, 4, 6, .98); }
+.base-alarm.destroyed .base-alarm-vignette { box-shadow: inset 0 0 0 6px #ff1f2d, inset 0 0 220px 80px rgba(120, 0, 10, .75); }
+body.base-under-attack #baseHpHud { box-shadow: 0 0 0 2px #ff3b46, 0 0 18px rgba(255, 59, 70, .6); }
+@keyframes base-alarm-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes base-alarm-flash { 0% { opacity: 1; background: rgba(255, 30, 45, .35); } 100% { opacity: .8; background: transparent; } }
+@keyframes base-alarm-blink { to { opacity: .35; } }
+@keyframes base-alarm-shake {
+  10%, 90% { transform: translateX(calc(-50% - 2px)); }
+  20%, 80% { transform: translateX(calc(-50% + 4px)); }
+  30%, 50%, 70% { transform: translateX(calc(-50% - 7px)); }
+  40%, 60% { transform: translateX(calc(-50% + 7px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .base-alarm-vignette, .base-alarm.hit .base-alarm-vignette, .base-alarm.hit .base-alarm-card,
+  .base-alarm-icon, .ghost-target-icon, .ghost-target-banner.pulse { animation: none; }
+}
+@media (max-width: 700px) {
+  .base-alarm-card { padding: 11px 10px 10px 12px; gap: 9px; }
+  .base-alarm-icon { flex-basis: 30px; height: 30px; font-size: 17px; }
+  .base-alarm-title { font-size: 12px; }
+  .base-alarm-message { font-size: 10px; }
+}

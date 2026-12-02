@@ -1,6 +1,8 @@
 import asyncio
 import time
 import math
+import random
+import uuid
 from fastapi import HTTPException
 from app.Models.match import PlayerMovementRequest
 from datetime import datetime, timezone, timedelta
@@ -15,6 +17,8 @@ from app.Models.match import (
     GhostModeScanRequest,
     WeaponLevelUpdate,
     WeaponUpgradeScanRequest,
+    BaseAttackRequest,
+    PoseHealSessionRequest,
 )
 
 WEAPON_DAMAGE_BY_LEVEL = {1: 10, 2: 15, 3: 20, 4: 25}
@@ -40,33 +44,250 @@ def _get_player_display_name(player_id: str) -> str:
         pass
     return "Unknown Player"
 SHOOT_COOLDOWN_SECONDS = 1.0
-_last_shot_at = {}  # player_id -> monotonic time tembakan terakhir
+_last_shot_at = {}  # (match_id, player_id) -> monotonic time tembakan terakhir
+
+# ==========================================
+# BASE HP + POSE HEAL + ROVER (digabung dari "simulasi ai")
+# ==========================================
+# Satu QR per base (OPS-HEALING:BASE-<TIM>, juga menerima OPS-BASE-ATTACK:BASE-<TIM> dan
+# QR Base Shutdown lama OPS-BASE-SHUTDOWN:BASE-<TIM>, agar QR yang sudah dicetak tetap terpakai):
+#   • dipindai pemilik base → Pose Detection for Heal (2 gerakan acak per sesi, +5 HP per gerakan)
+#   • dipindai tim lawan    → tembak base, damage = level senjata (WEAPON_DAMAGE_BY_LEVEL)
+# Base HP 0 → tim pemilik kalah (semua pemainnya tereliminasi); tim terakhir yang base-nya
+# masih berdiri memenangkan pertandingan.
+# Tabel/kolom yang dibutuhkan: lihat pose_heal_base_rover_migration.sql
+BASE_MAX_HEALTH = 300
+BASE_QR_PREFIXES = ("OPS-HEALING:", "OPS-BASE-ATTACK:", "OPS-BASE-SHUTDOWN:")
+
+# Base Shutdown (scan + countdown 10 dtk = langsung menang) DIGANTI sistem Base HP:
+# base hanya bisa dikalahkan dengan menembaknya sampai HP 0. Endpoint lama dimatikan agar
+# tidak ada jalan pintas menang. Set True hanya bila ingin memakai mode lama lagi.
+BASE_SHUTDOWN_ENABLED = False
+BASE_SHUTDOWN_DISABLED_MSG = (
+    "Base Shutdown sudah diganti sistem Base HP. Gunakan menu 03 SCAN BASE lalu tembak "
+    "base lawan sampai HP-nya 0."
+)
+TEAM_CODES = ("RED", "BLUE", "GREEN", "YELLOW")
+
+# POSE HEAL (konsep acak): scan QR base sendiri → server mengacak 2 gerakan → tiap gerakan:
+# animasi tutorial, bersiap 5 dtk, dinilai: butuh 6 dtk gerakan benar dalam jendela 10 dtk.
+# Tiap gerakan lulus = +5 HP, jadi satu sesi (2 gerakan) maksimal +10 HP.
+POSE_HEAL_AMOUNT = 5                 # HP per gerakan yang lulus
+POSE_HEAL_MOVES_PER_SESSION = 2      # gerakan acak per sesi
+POSE_HEAL_PREPARE_SECONDS = 5        # hitung mundur persiapan
+POSE_HEAL_WINDOW_SECONDS = 10        # jendela penilaian per gerakan
+POSE_HEAL_REQUIRED_SECONDS = 6       # total gerakan benar yang dibutuhkan dalam jendela
+# Batas bawah jeda (dtk) antara awal sesi / gerakan sebelumnya dan klaim HP berikutnya.
+# Bersiap 5 + benar 6 = 11 dtk; diberi toleransi 1 dtk untuk selisih jam & jaringan.
+POSE_HEAL_MIN_MOVE_SECONDS = POSE_HEAL_PREPARE_SECONDS + POSE_HEAL_REQUIRED_SECONDS - 1
+POSE_HEAL_SESSION_TTL_SECONDS = 240  # sesi kedaluwarsa bila tidak diselesaikan
+# = URUTAN di proyek_militer_pose/web/aturan.js (nama kelas model KNN)
+POSE_HEAL_MOVES = (
+    "jumping_jack", "squat_to_punch", "torso_twist", "chest_expansions", "dance_brazil",
+    "high_knees", "knee_to_elbow_jump", "skater_jump", "squat_jump", "side_jump",
+)
+# (match_id, player_id) -> {"id", "moves", "credited", "started_at", "last_mark", "expires_at"}
+# Disimpan di memori proses (sama seperti _last_shot_at); cukup karena backend berjalan 1 proses.
+_pose_heal_sessions = {}
+_pose_heal_last_moves = {}  # (match_id, player_id) -> gerakan sesi sebelumnya (agar acakan bervariasi)
+
+# Rover = treasure kebal dengan aturan Ghost Mode (station di tabel ghost_mode_stations),
+# tetapi tiap station Rover hanya bisa dipakai SEKALI per pertandingan oleh siapa pun.
+ROVER_QR_PREFIX = "OPS-ROVER:"
+
+MIGRATION_HINT = "Jalankan pose_heal_base_rover_migration.sql di Supabase SQL Editor."
+
+
+def _parse_base_qr(qr_payload: str):
+    """'OPS-HEALING:BASE-RED' → ('BASE-RED', 'RED'). HTTP 400 bila bukan QR base."""
+    payload = (qr_payload or "").strip()
+    prefix = next((p for p in BASE_QR_PREFIXES if payload.startswith(p)), None)
+    if not prefix:
+        raise HTTPException(status_code=400, detail="QR Code bukan QR Base")
+    station_code = payload[len(prefix):].strip().upper()
+    team_code = station_code[len("BASE-"):] if station_code.startswith("BASE-") else ""
+    if team_code not in TEAM_CODES:
+        raise HTTPException(status_code=400, detail=f"Kode base tidak valid: {station_code or '-'}")
+    return station_code, team_code
+
+
+def _team_id_by_code(team_code: str):
+    rows = supabase.table("teams").select("id").eq("team_code", team_code).limit(1).execute().data or []
+    return rows[0]["id"] if rows else None
+
+
+def _get_match_base(match_id: str, team_id):
+    """Baris match_teams (berisi base_health) untuk tim di room ini, atau None bila tim tidak ikut."""
+    try:
+        rows = (supabase.table("match_teams")
+            .select("team_id, base_health")
+            .eq("match_id", match_id).eq("team_id", team_id).limit(1).execute().data or [])
+    except Exception as error:
+        print("BASE HEALTH READ ERROR:", repr(error))
+        raise HTTPException(status_code=500, detail=f"Kolom match_teams.base_health belum ada. {MIGRATION_HINT}")
+    return rows[0] if rows else None
+
+
+def _complete_match_if_one_team_alive(match_id: str):
+    """Akhiri match otomatis ketika seluruh pemain kecuali satu tim tereliminasi."""
+    members_response = (
+        supabase.table("match_players")
+        .select("team_id, current_health, is_eliminated, player_status")
+        .eq("match_id", match_id)
+        .execute()
+    )
+    members = members_response.data or []
+    team_states = {}
+    for member in members:
+        team_id = member.get("team_id")
+        if not team_id:
+            continue
+        state = team_states.setdefault(team_id, {"total": 0, "alive": 0})
+        state["total"] += 1
+        hp = member.get("current_health")
+        eliminated = (
+            member.get("is_eliminated") is True
+            or member.get("player_status") == "eliminated"
+            or (hp is not None and hp <= 0)
+        )
+        if not eliminated:
+            state["alive"] += 1
+
+    # Tim tanpa pemain tidak ikut menentukan pemenang.
+    if len(team_states) < 2:
+        return None
+    alive_team_ids = [team_id for team_id, state in team_states.items() if state["alive"] > 0]
+    if len(alive_team_ids) != 1:
+        return None
+
+    winner_team_id = alive_team_ids[0]
+    team_response = (
+        supabase.table("teams")
+        .select("team_code, team_name")
+        .eq("id", winner_team_id)
+        .limit(1)
+        .execute()
+    )
+    team = team_response.data[0] if team_response.data else {}
+    winner_code = team.get("team_code")
+
+    completed_response = (
+        supabase.table("matches")
+        .update({
+            "status": "completed",
+            "ended_at": datetime.now(timezone.utc).isoformat(),
+            "winner_team_code": winner_code,
+        })
+        .eq("id", match_id)
+        .eq("status", "active")
+        .execute()
+    )
+    if not completed_response.data:
+        return None
+
+    try:
+        supabase.table("game_events").insert({
+            "match_id": match_id,
+            "event_type": "match_completed",
+            "description": f"Tim {winner_code or team.get('team_name') or winner_team_id} memenangkan pertandingan setelah seluruh tim lawan tereliminasi",
+            "event_data": {
+                "winner_team_id": winner_team_id,
+                "winner_team_code": winner_code,
+                "reason": "team_elimination",
+            },
+        }).execute()
+    except Exception as error:
+        print("MATCH COMPLETION EVENT ERROR:", repr(error))
+
+    return {
+        "status": "completed",
+        "winner_team_id": winner_team_id,
+        "winner_team_code": winner_code,
+        "reason": "team_elimination",
+    }
 
 
 _detect_frame_counter = 0
 
-def _run_gun_detection(image_b64):
-    """Jalankan YOLO senjata + deteksi plat tim & nomor pada frame base64."""
+GUN_GRACE_SECONDS = 1.5
+_last_gun_seen = {}  # (match_id, player_id) -> waktu terakhir prop senjata terlihat
+
+
+def _is_gun_required(match_id: str) -> bool:
+    """Baca pengaturan saklar require_gun dari tabel matches (default True)."""
+    try:
+        res = (
+            supabase.table("matches")
+            .select("require_gun")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+        if res.data and res.data[0].get("require_gun") is not None:
+            return bool(res.data[0]["require_gun"])
+    except Exception as error:
+        print("READ REQUIRE_GUN WARNING:", repr(error))
+    return True
+
+
+def set_match_require_gun(match_id: str, require_gun: bool):
+    """Ubah aturan wajib deteksi prop senjata (ON/OFF) oleh Admin."""
+    match_res = (
+        supabase.table("matches")
+        .select("id")
+        .eq("id", match_id)
+        .limit(1)
+        .execute()
+    )
+    if not match_res.data:
+        raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+
+    val = bool(require_gun)
+    supabase.table("matches").update({"require_gun": val}).eq("id", match_id).execute()
+    return {
+        "success": True,
+        "match_id": match_id,
+        "require_gun": val,
+        "message": f"Deteksi prop senjata {'DIAKTIFKAN (ON)' if val else 'DINONAKTIFKAN (OFF)'}",
+    }
+
+
+def _run_gun_detection(image_b64, check_gun: bool = True):
+    """Deteksi plat tim/nomor dan (jika check_gun=True) deteksi prop senjata."""
     from app.Services import gun_detector, plat_service
 
     frame = gun_detector.decode_image(image_b64)
     if frame is None:
         raise HTTPException(status_code=400, detail="Gambar tidak valid")
     try:
-        gun_result = gun_detector.detect_gun(frame)
-    except RuntimeError as error:
-        print("GUN DETECTOR ERROR:", repr(error))
-        raise HTTPException(status_code=503, detail=str(error))
-
-    try:
         plat_result = plat_service.detect_plates(frame)
+    except RuntimeError as error:
+        print("PLAT DETECTOR ERROR:", repr(error))
+        raise HTTPException(status_code=503, detail=str(error))
     except Exception as error:
         print("PLAT DETECTOR ERROR:", repr(error))
-        plat_result = {"detected": False, "plates": [], "target_plate": None}
+        raise HTTPException(status_code=500, detail="Gagal memproses deteksi plat")
 
+    gun_result = {"detected": True, "on_target": True, "confidence": 1.0, "box": None, "skipped": True}
+    if check_gun:
+        try:
+            gun_result = gun_detector.detect_gun(frame)
+        except Exception as error:
+            print("GUN DETECTOR ERROR:", repr(error))
+            gun_result = {"detected": False, "on_target": False, "confidence": 0.0, "box": None}
+
+    target = plat_result.get("target_plate")
+    confidence = 0.0
+    if target:
+        confidence = (float(target.get("confidence_tim") or 0) + float(target.get("confidence_nomor") or 0)) / 2
     return {
-        **gun_result,
+        "detected": bool(target),
+        "on_target": bool(target),
+        "confidence": confidence,
+        "box": target.get("box") if target else None,
         "plat": plat_result,
+        "gun": gun_result,
+        "gun_detected": bool(gun_result.get("detected")),
     }
 
 def _find_target_by_plate(match_id: str, target_plate: dict):
@@ -109,7 +330,7 @@ def _find_target_by_plate(match_id: str, target_plate: dict):
 
   for m in members:
     pid = m["player_id"]
-    if number_map.get(pid) == target_number and (
+    if number_map.get(pid) is not None and target_number is not None and int(number_map.get(pid)) == int(target_number) and (
         team_map.get(m.get("team_id")) == target_team_code
     ):
       return pid
@@ -144,31 +365,43 @@ def _get_shooter_team_cached(match_id: str, player_id: str):
       return code
   return None
 
-
 def detect_gun(match_id: str, data: GunDetectRequest):
-  result = _run_gun_detection(data.image)
-  result = result or {}
-  target_plate = (result.get("plat") or {}).get("target_plate")
+    require_gun = _is_gun_required(match_id)
+    result = _run_gun_detection(data.image, check_gun=require_gun)
+    target_plate = (result.get("plat") or {}).get("target_plate")
 
-  relation = "unknown"
-  if target_plate and data.player_id:
-    shooter_team = _get_shooter_team_cached(match_id, data.player_id)
-    if shooter_team:
-      target_team = str(target_plate.get("team_code", "")).upper()
-      relation = "teammate" if shooter_team == target_team else "enemy"
-  elif target_plate:
-    relation = "detected"
+    now = time.monotonic()
+    if require_gun and result.get("gun_detected") and data.player_id:
+        _last_gun_seen[(match_id, data.player_id)] = now
 
-  can_shoot = bool(
-      result.get("detected") and target_plate and relation != "teammate"
-  )
+    gun_ok = (
+        True
+        if not require_gun
+        else bool(result.get("gun_detected"))
+        or ((now - _last_gun_seen.get((match_id, data.player_id), 0)) <= GUN_GRACE_SECONDS)
+    )
 
-  return {
-      "success": True,
-      **result,
-      "relation": relation,
-      "can_shoot": can_shoot,
-  }
+    relation = "unknown"
+    if target_plate and data.player_id:
+        shooter_team = _get_shooter_team_cached(match_id, data.player_id)
+        if shooter_team:
+            target_team = str(target_plate.get("team_code", "")).upper()
+            relation = "teammate" if shooter_team == target_team else "enemy"
+    elif target_plate:
+        relation = "detected"
+
+    can_shoot = bool(
+        result.get("detected") and target_plate and relation != "teammate" and gun_ok
+    )
+
+    return {
+        "success": True,
+        **result,
+        "require_gun": require_gun,
+        "gun_detected": gun_ok,
+        "relation": relation,
+        "can_shoot": can_shoot,
+    }
 
 def get_match_health(match_id: str):
     try:
@@ -223,6 +456,8 @@ def get_match_health(match_id: str):
 
         # 4. Gabungkan data pemain dan Health Point
         result = []
+        now_utc = datetime.now(timezone.utc)
+        now_mono = time.monotonic()
 
         for member in members:
             player = player_map.get(member["player_id"])
@@ -230,6 +465,20 @@ def get_match_health(match_id: str):
 
             if not player or not team:
                 continue
+
+            # Status Ghost Mode dihitung di server agar tidak bergantung jam perangkat
+            ghost_remaining = 0
+            ghost_until = member.get("ghost_mode_until")
+            if ghost_until and not member.get("is_eliminated"):
+                try:
+                    expiry = datetime.fromisoformat(str(ghost_until).replace("Z", "+00:00"))
+                    if expiry.tzinfo is None:
+                        expiry = expiry.replace(tzinfo=timezone.utc)
+                    ghost_remaining = max(0, int(math.ceil((expiry - now_utc).total_seconds())))
+                except ValueError:
+                    ghost_remaining = 0
+            pose_session = _pose_heal_sessions.get((match_id, member["player_id"]))
+            pose_healing = bool(pose_session and pose_session["expires_at"] > now_mono)
 
             result.append({
                 "player_id": player["id"],
@@ -244,14 +493,37 @@ def get_match_health(match_id: str):
                 "is_eliminated": member.get("is_eliminated"),
                 "weapon_level": member.get("weapon_level", 1),
                 "ghost_mode_until": member.get("ghost_mode_until"),
+                "ghost_mode_active": ghost_remaining > 0,
+                "ghost_mode_remaining_seconds": ghost_remaining,
+                "is_pose_healing": pose_healing,
                 "player_status": member.get("player_status")
             })
+
+        # 5. HP base tiap tim (fitur Base HP). Bila migrasi belum dijalankan, daftar dikosongkan.
+        bases = []
+        try:
+            base_rows = (supabase.table("match_teams")
+                .select("team_id, base_health, teams(team_code)")
+                .eq("match_id", match_id).execute().data or [])
+            for row in base_rows:
+                code = str((row.get("teams") or {}).get("team_code", "")).upper()
+                hp = row.get("base_health")
+                bases.append({
+                    "team_code": code,
+                    "base_health": hp,
+                    "base_max_health": BASE_MAX_HEALTH,
+                    "destroyed": hp is not None and hp <= 0,
+                })
+        except Exception as error:
+            print("BASE HEALTH LIST ERROR:", repr(error))
 
         return {
             "success": True,
             "match_id": match_id,
             "total_players": len(result),
-            "players": result
+            "players": result,
+            "bases": bases,
+            "server_time": now_utc.isoformat()
         }
 
     except Exception as error:
@@ -339,6 +611,11 @@ def update_player_health(match_id: str, data: HealthUpdate, record_event: bool =
         if not update_response.data:
             raise Exception("Gagal memperbarui Health Point")
 
+        match_completion = (
+            _complete_match_if_one_team_alive(match_id)
+            if eliminated else None
+        )
+
         if record_event:
             try:
                 desc = (
@@ -364,12 +641,16 @@ def update_player_health(match_id: str, data: HealthUpdate, record_event: bool =
 
         return {
             "success": True,
-            "message": "Health pemain berhasil diperbarui",
+            "message": (
+                "Pemain tereliminasi. Pertandingan selesai!"
+                if match_completion else "Health pemain berhasil diperbarui"
+            ),
             "action": data.action,
             "amount": data.amount,
             "current_health": new_hp,
             "max_health": max_hp,
-            "is_eliminated": eliminated
+            "is_eliminated": eliminated,
+            "match_completion": match_completion,
         }
 
     except HTTPException:
@@ -430,35 +711,41 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
         if member.get("is_healing"):
             raise HTTPException(status_code=409, detail="Pemain sedang melakukan healing")
 
-        # JIKA MEMAKAI QR HEALING
+        # JIKA MEMAKAI QR BASE → POSE DETECTION FOR HEAL (sesi acak)
+        # Satu panggilan = satu gerakan dari sesi acak yang sudah lulus dinilai di Player Portal
+        # (6 dtk benar dalam 10 dtk). +POSE_HEAL_AMOUNT HP (maks max_health); tiap gerakan
+        # dalam satu sesi hanya bisa diklaim sekali.
         if data.qr_payload:
-            prefix = "OPS-HEALING:"
-            payload = data.qr_payload.strip()
-            if not payload.startswith(prefix):
-                raise HTTPException(status_code=400, detail="QR Code bukan QR Healing Base")
-            station_code = payload[len(prefix):].strip()
-            if not station_code:
-                raise HTTPException(status_code=400, detail="Kode Healing Station tidak valid")
-
-            station_response = (
-                supabase.table("healing_stations")
-                .select("station_code, station_name, team_code, heal_amount, is_active")
-                .eq("station_code", station_code)
-                .limit(1)
-                .execute()
-            )
-            if not station_response.data or not station_response.data[0].get("is_active"):
-                raise HTTPException(status_code=404, detail="Healing Station tidak ditemukan atau nonaktif")
-            station = station_response.data[0]
-
-            if player_team != str(station.get("team_code", "")).upper():
-                raise HTTPException(status_code=403, detail="Healing hanya dapat dilakukan di base tim sendiri")
+            station_code = _check_pose_heal_base(match_id, member, player_team, data.qr_payload)
 
             if not data.pose_verified:
                 raise HTTPException(status_code=400, detail="Pose healing belum berhasil divalidasi")
 
-            amount = max(1, min(int(station.get("heal_amount") or 20), 100))
-            new_hp = min(max_hp, current_hp + amount)
+            move = (data.pose_move or "").strip().lower()
+            if move not in POSE_HEAL_MOVES:
+                raise HTTPException(status_code=400, detail=f"Gerakan Pose Heal tidak dikenal: {data.pose_move or '-'}")
+
+            session_key = (match_id, data.player_id)
+            session = _pose_heal_sessions.get(session_key)
+            now_mono = time.monotonic()
+            if not session or session["id"] != (data.pose_session_id or ""):
+                raise HTTPException(status_code=409, detail="Sesi Pose Heal tidak ditemukan. Scan ulang QR base.")
+            if now_mono > session["expires_at"]:
+                _pose_heal_sessions.pop(session_key, None)
+                raise HTTPException(status_code=409, detail="Sesi Pose Heal kedaluwarsa. Scan ulang QR base.")
+            if move not in session["moves"]:
+                raise HTTPException(status_code=400, detail="Gerakan ini bukan bagian dari sesi acak kamu")
+            if move in session["credited"]:
+                raise HTTPException(status_code=409, detail="Gerakan ini sudah dihitung pada sesi ini")
+            if now_mono - session["last_mark"] < POSE_HEAL_MIN_MOVE_SECONDS:
+                raise HTTPException(status_code=400, detail="Gerakan selesai terlalu cepat, tidak sah")
+
+            # Tandai dulu agar dua permintaan bersamaan tidak sama-sama mendapat HP
+            session["credited"].add(move)
+            session["last_mark"] = now_mono
+
+            new_hp = min(max_hp, current_hp + POSE_HEAL_AMOUNT)
+            healed_amount = new_hp - current_hp
 
             update_response = (
                 supabase.table("match_players")
@@ -469,9 +756,14 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                 .execute()
             )
             if not update_response.data:
+                # HP gagal disimpan (mis. baru saja tereliminasi) → gerakan dikembalikan
+                session["credited"].discard(move)
                 raise HTTPException(status_code=409, detail="Gagal menyelesaikan healing")
 
-            healed_amount = new_hp - current_hp
+            moves_done = len(session["credited"])
+            if moves_done >= len(session["moves"]):
+                _pose_heal_sessions.pop(session_key, None)
+
             player_name = _get_player_display_name(data.player_id)
             try:
                 supabase.table("game_events").insert({
@@ -482,10 +774,14 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                     "event_data": {
                         "station_code": station_code,
                         "team_code": player_team,
+                        "pose_move": move,
+                        "pose_session_id": session["id"],
                         "healed_amount": healed_amount,
                         "current_health": new_hp,
                         "max_health": max_hp,
-                        "pose_verified": True
+                        "pose_verified": True,
+                        "moves_done": moves_done,
+                        "moves_per_session": len(session["moves"]),
                     }
                 }).execute()
             except Exception as event_error:
@@ -495,9 +791,12 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                 "success": True,
                 "message": f"Healing berhasil! +{healed_amount} HP",
                 "station_code": station_code,
+                "pose_move": move,
                 "healed_amount": healed_amount,
                 "current_health": new_hp,
                 "max_health": max_hp,
+                "moves_done": moves_done,
+                "moves_total": len(session["moves"]),
                 "is_healing": False
             }
 
@@ -580,218 +879,667 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
         raise HTTPException(status_code=500, detail="Terjadi kesalahan saat memproses healing")
 
 
-def shoot_player(match_id: str, data: PlayerShootRequest):
-  try:
-    match_response = (
-        supabase.table("matches")
-        .select("id, status")
-        .eq("id", match_id)
+def _check_pose_heal_base(match_id: str, member: dict, player_team: str, qr_payload: str):
+    """QR harus base tim sendiri, station aktif, dan base belum hancur. Mengembalikan station_code."""
+    station_code, base_team = _parse_base_qr(qr_payload)
+
+    station_response = (
+        supabase.table("healing_stations")
+        .select("station_code, team_code, is_active")
+        .eq("station_code", station_code)
         .limit(1)
         .execute()
     )
+    if not station_response.data or not station_response.data[0].get("is_active"):
+        raise HTTPException(status_code=404, detail="Healing Station tidak ditemukan atau nonaktif")
+    station = station_response.data[0]
 
-    if not match_response.data:
-      raise HTTPException(
-          status_code=404, detail="Pertandingan tidak ditemukan"
-      )
+    if player_team != str(station.get("team_code", "")).upper() or player_team != base_team:
+        raise HTTPException(status_code=403, detail="Healing hanya dapat dilakukan di base tim sendiri")
 
-    if match_response.data[0].get("status") != "active":
-      raise HTTPException(status_code=400, detail="Pertandingan belum aktif")
+    base = _get_match_base(match_id, member.get("team_id"))
+    if base and base.get("base_health") is not None and base["base_health"] <= 0:
+        raise HTTPException(status_code=400, detail="Base tim kamu sudah hancur, Pose Heal tidak tersedia")
+    return station_code
 
-    member_response = (
-        supabase.table("match_players")
-        .select("player_id, team_id, current_health, is_eliminated, weapon_level")
-        .eq("match_id", match_id)
-        .eq("player_id", data.player_id)
-        .limit(1)
-        .execute()
-    )
 
-    if not member_response.data:
-      raise HTTPException(
-          status_code=403, detail="Pemain tidak tergabung dalam pertandingan"
-      )
+def _pick_pose_moves(match_id: str, player_id: str):
+    """Acak POSE_HEAL_MOVES_PER_SESSION gerakan berbeda; hindari gerakan sesi sebelumnya bila bisa."""
+    previous = set(_pose_heal_last_moves.get((match_id, player_id), ()))
+    pool = [m for m in POSE_HEAL_MOVES if m not in previous]
+    if len(pool) < POSE_HEAL_MOVES_PER_SESSION:
+        pool = list(POSE_HEAL_MOVES)
+    return random.sample(pool, POSE_HEAL_MOVES_PER_SESSION)
 
-    member = member_response.data[0]
-    if member.get("is_eliminated") or (
-        member.get("current_health") is not None
-        and member.get("current_health") <= 0
-    ):
-      raise HTTPException(
-          status_code=400,
-          detail="Pemain sudah tereliminasi dan tidak dapat menembak",
-      )
 
-    weapon_level = int(member.get("weapon_level") or 1)
-    weapon_damage = WEAPON_DAMAGE_BY_LEVEL.get(weapon_level, 10)
+def _pose_heal_config():
+    return {
+        "heal_per_move": POSE_HEAL_AMOUNT,
+        "moves_per_session": POSE_HEAL_MOVES_PER_SESSION,
+        "max_heal_per_session": POSE_HEAL_AMOUNT * POSE_HEAL_MOVES_PER_SESSION,
+        "prepare_seconds": POSE_HEAL_PREPARE_SECONDS,
+        "window_seconds": POSE_HEAL_WINDOW_SECONDS,
+        "required_seconds": POSE_HEAL_REQUIRED_SECONDS,
+    }
 
-    # Tembakan hanya sah bila pistol kardus musuh terdeteksi pada frame kamera.
-    if not data.image:
-      raise HTTPException(
-          status_code=400, detail="Frame kamera diperlukan untuk menembak"
-      )
 
-    now = time.monotonic()
-    if now - _last_shot_at.get(data.player_id, 0) < SHOOT_COOLDOWN_SECONDS:
-      raise HTTPException(status_code=429, detail="Senjata sedang cooldown")
-
-    from app.Services import gun_detector
-
-    frame = gun_detector.decode_image(data.image)
-    if frame is None:
-      raise HTTPException(status_code=400, detail="Gambar tidak valid")
+def start_pose_heal_session(match_id: str, data: PoseHealSessionRequest):
+    """Scan QR base sendiri → acak gerakan yang harus dilakukan (sesi baru menggantikan yang lama)."""
     try:
-      detection = gun_detector.detect_gun(frame)
-    except RuntimeError as error:
-      raise HTTPException(status_code=503, detail=str(error))
+        match_response = (supabase.table("matches").select("id, status")
+            .eq("id", match_id).limit(1).execute())
+        if not match_response.data:
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+        if match_response.data[0].get("status") != "active":
+            raise HTTPException(status_code=400, detail="Pose Heal hanya tersedia saat pertandingan aktif")
 
-    if not detection["detected"]:
-      raise HTTPException(
-          status_code=400,
-          detail="Musuh tidak terdeteksi (pistol kardus tidak terlihat)",
-      )
+        member_response = (supabase.table("match_players")
+            .select("player_id, team_id, player_status, current_health, max_health, is_eliminated")
+            .eq("match_id", match_id).eq("player_id", data.player_id).limit(1).execute())
+        if not member_response.data:
+            raise HTTPException(status_code=403, detail="Pemain tidak tergabung dalam pertandingan")
+        member = member_response.data[0]
 
-    target_plate = None
-    target_player_id = data.target_player_id
+        current_hp = member.get("current_health") if member.get("current_health") is not None else 100
+        max_hp = member.get("max_health") or 100
+        if member.get("is_eliminated") or member.get("player_status") == "eliminated" or current_hp <= 0:
+            raise HTTPException(status_code=400, detail="Pemain tereliminasi dan tidak bisa healing")
+        if current_hp >= max_hp:
+            raise HTTPException(status_code=400, detail="HP kamu sudah penuh. Pose Heal belum diperlukan.")
 
-    if not target_player_id:
-      from app.Services import plat_service
+        team_response = (supabase.table("teams").select("team_code")
+            .eq("id", member.get("team_id")).limit(1).execute())
+        if not team_response.data:
+            raise HTTPException(status_code=400, detail="Tim pemain tidak dapat diverifikasi")
+        player_team = str(team_response.data[0].get("team_code", "")).upper()
 
-      plat_res = plat_service.detect_plates(frame)
-      target_plate = plat_res.get("target_plate")
-      if not target_plate:
-        raise HTTPException(
-            status_code=400,
-            detail="Plat tim & nomor pemain musuh tidak terbaca kamera",
+        station_code = _check_pose_heal_base(match_id, member, player_team, data.qr_payload)
+
+        key = (match_id, data.player_id)
+        moves = _pick_pose_moves(match_id, data.player_id)
+        _pose_heal_last_moves[key] = tuple(moves)
+        now_mono = time.monotonic()
+        session_id = uuid.uuid4().hex
+        _pose_heal_sessions[key] = {
+            "id": session_id,
+            "moves": moves,
+            "credited": set(),
+            "started_at": now_mono,
+            "last_mark": now_mono,
+            "expires_at": now_mono + POSE_HEAL_SESSION_TTL_SECONDS,
+        }
+        # Bersihkan sesi kedaluwarsa milik pemain lain agar dict tidak membengkak
+        for other_key in [k for k, s in _pose_heal_sessions.items() if s["expires_at"] < now_mono]:
+            _pose_heal_sessions.pop(other_key, None)
+
+        return {
+            "success": True,
+            "session_id": session_id,
+            "station_code": station_code,
+            "team_code": player_team,
+            "moves": moves,
+            "current_health": current_hp,
+            "max_health": max_hp,
+            **_pose_heal_config(),
+        }
+    except HTTPException:
+        raise
+    except Exception as error:
+        print("POSE HEAL SESSION ERROR:", repr(error))
+        raise HTTPException(status_code=500, detail="Gagal memulai sesi Pose Heal")
+
+
+def get_pose_heal_status(match_id: str, player_id: str):
+    """Aturan Pose Heal + sesi aktif pemain (bila ada)."""
+    member_response = (supabase.table("match_players")
+        .select("player_id, current_health, max_health, is_eliminated")
+        .eq("match_id", match_id).eq("player_id", player_id).limit(1).execute())
+    if not member_response.data:
+        raise HTTPException(status_code=404, detail="Pemain tidak tergabung dalam pertandingan")
+    member = member_response.data[0]
+    session = _pose_heal_sessions.get((match_id, player_id))
+    if session and time.monotonic() > session["expires_at"]:
+        session = None
+    return {
+        "success": True,
+        "player_id": player_id,
+        "moves": list(POSE_HEAL_MOVES),
+        "active_session": {
+            "session_id": session["id"],
+            "moves": session["moves"],
+            "credited": sorted(session["credited"]),
+        } if session else None,
+        **_pose_heal_config(),
+        "heal_amount": POSE_HEAL_AMOUNT,
+        "current_health": member.get("current_health"),
+        "max_health": member.get("max_health") or 100,
+        "is_eliminated": bool(member.get("is_eliminated")),
+    }
+
+
+# ==========================================
+# BASE HP: TEMBAK BASE LAWAN
+# ==========================================
+
+def _eliminate_team(match_id: str, team_id):
+    """Base hancur → semua pemain tim tersebut tereliminasi."""
+    supabase.table("match_players").update({
+        "current_health": 0,
+        "is_eliminated": True,
+        "player_status": "eliminated",
+        "is_healing": False,
+    }).eq("match_id", match_id).eq("team_id", team_id).execute()
+
+
+def attack_base(match_id: str, data: BaseAttackRequest):
+    """Tembak base lawan lewat QR base. Damage mengikuti level senjata penembak."""
+    try:
+        match_res = (
+            supabase.table("matches")
+            .select("id, status")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
         )
-      target_player_id = _find_target_by_plate(match_id, target_plate)
-      if not target_player_id:
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                "Pemain Tim"
-                f" {str(target_plate.get('team_code', '')).upper()}"
-                f" #{target_plate['nomor']} tidak ditemukan di room"
-            ),
+
+        if not match_res.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Pertandingan tidak ditemukan"
+            )
+
+        if match_res.data[0].get("status") != "active":
+            raise HTTPException(
+                status_code=400,
+                detail="Pertandingan tidak aktif atau sudah berakhir"
+            )
+
+        station_code, defender = _parse_base_qr(data.qr_payload)
+
+        member_res = (
+            supabase.table("match_players")
+            .select(
+                "player_id, team_id, player_status, is_eliminated, "
+                "current_health, weapon_level"
+            )
+            .eq("match_id", match_id)
+            .eq("player_id", data.player_id)
+            .limit(1)
+            .execute()
         )
-      
-    if target_player_id == data.player_id:
-      raise HTTPException(
-          status_code=400, detail="Tidak dapat menembak diri sendiri"
-      )
 
-    target_response = (
-        supabase.table("match_players")
-        .select("player_id, team_id, is_eliminated, current_health")
-        .eq("match_id", match_id)
-        .eq("player_id", target_player_id)
-        .limit(1)
-        .execute()
-    )
-    if not target_response.data:
-      raise HTTPException(
-          status_code=404, detail="Target tidak tergabung dalam pertandingan"
-      )
-    target = target_response.data[0]
-    if target.get("team_id") == member.get("team_id"):
-      raise HTTPException(
-          status_code=400, detail="Tidak dapat menembak rekan satu tim"
-      )
-    if target.get("is_eliminated"):
-      raise HTTPException(status_code=400, detail="Target sudah tereliminasi")
+        if not member_res.data:
+            raise HTTPException(
+                status_code=403,
+                detail="Pemain tidak tergabung dalam pertandingan"
+            )
 
-    _last_shot_at[data.player_id] = now
+        member = member_res.data[0]
 
-    names = {}
-    names_response = (
-        supabase.table("players")
-        .select("id, username, full_name")
-        .in_("id", [data.player_id, target_player_id])
-        .execute()
-    )
-    for row in names_response.data or []:
-      names[row["id"]] = (
-          row.get("full_name") or row.get("username") or ""
-      ).strip()
-    player_name = names.get(data.player_id) or _get_player_display_name(data.player_id)
-    target_name = names.get(target_player_id) or _get_player_display_name(target_player_id)
+        if (
+            member.get("is_eliminated")
+            or member.get("player_status") == "eliminated"
+            or (
+                member.get("current_health") is not None
+                and member.get("current_health") <= 0
+            )
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Pemain sudah tereliminasi dan tidak dapat menembak"
+            )
 
-    # Kurangi HP target (Ghost Mode & eliminasi ditangani update_player_health)
-    health_result = update_player_health(
-        match_id,
-        HealthUpdate(
-            player_id=target_player_id, action="damage", amount=weapon_damage
-        ),
-        record_event=False,
-    )
-    blocked = bool(health_result.get("blocked_by_ghost_mode"))
-    damage_applied = 0 if blocked else weapon_damage
+        team_res = (
+            supabase.table("teams")
+            .select("team_code")
+            .eq("id", member.get("team_id"))
+            .limit(1)
+            .execute()
+        )
 
-    event_response = (
-        supabase.table("game_events")
-        .insert({
-            "match_id": match_id,
-            "actor_player_id": data.player_id,
-            "target_player_id": target_player_id,
-            "event_type": "player_damage",
-            "description": (
-                f"{player_name} menembak {target_name} (Weapon"
-                f" Lv.{weapon_level}) -{damage_applied} HP"
-                + (" [Ghost Mode]" if blocked else "")
-            ),
-            "event_data": {
-                "action": "shoot",
-                "weapon_level": weapon_level,
-                "weapon_damage": weapon_damage,
-                "damage_applied": damage_applied,
-                "target_health": health_result.get("current_health"),
-                "target_eliminated": health_result.get("is_eliminated", False),
-                "detection_confidence": detection["confidence"],
-                "plat_detected": target_plate,
-            },
-        })
-        .execute()
-    )
-    if health_result.get("is_eliminated"):
-      try:
+        if not team_res.data:
+            raise HTTPException(
+                status_code=400,
+                detail="Tim pemain tidak dapat diverifikasi"
+            )
+
+        attacker = str(
+            team_res.data[0].get("team_code", "")
+        ).upper()
+
+        if attacker == defender:
+            raise HTTPException(
+                status_code=403,
+                detail="Tidak dapat menembak base tim sendiri"
+            )
+
+        defender_team_id = _team_id_by_code(defender)
+
+        base = (
+            _get_match_base(match_id, defender_team_id)
+            if defender_team_id else None
+        )
+
+        if not base:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Base {defender} tidak termasuk tim di room ini"
+            )
+
+        if base.get("base_health") is None:
+            raise HTTPException(
+                status_code=500,
+                detail=f"HP base belum diatur. {MIGRATION_HINT}"
+            )
+
+        if base["base_health"] <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Base {defender} sudah hancur"
+            )
+
+        # ==========================================
+        # SHOOT COOLDOWN
+        # ==========================================
+
+        now = time.monotonic()
+
+        # Key unik berdasarkan pertandingan dan pemain.
+        cooldown_key = (match_id, data.player_id)
+
+        last_shot = _last_shot_at.get(cooldown_key, 0)
+
+        if now - last_shot < SHOOT_COOLDOWN_SECONDS:
+            raise HTTPException(
+                status_code=429,
+                detail="Senjata sedang cooldown"
+            )
+
+        # ==========================================
+        # WEAPON DAMAGE
+        # ==========================================
+
+        weapon_level = int(member.get("weapon_level") or 1)
+
+        damage = WEAPON_DAMAGE_BY_LEVEL.get(
+            weapon_level, 10
+        )
+
+        # ==========================================
+        # BASE HP UPDATE
+        # ==========================================
+
+        old_hp = new_hp = None
+
+        for _ in range(5):
+            old_hp = int(base["base_health"])
+
+            if old_hp <= 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Base {defender} sudah hancur"
+                )
+
+            new_hp = max(0, old_hp - damage)
+
+            updated = (
+                supabase.table("match_teams")
+                .update({"base_health": new_hp})
+                .eq("match_id", match_id)
+                .eq("team_id", defender_team_id)
+                .eq("base_health", old_hp)
+                .execute()
+            )
+
+            if updated.data:
+                break
+
+            base = _get_match_base(
+                match_id,
+                defender_team_id
+            )
+
+            if not base:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Data base tidak ditemukan"
+                )
+
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail="Base sedang diserang banyak pemain, coba lagi"
+            )
+
+        # Simpan cooldown setelah serangan berhasil.
+        _last_shot_at[cooldown_key] = now
+
+        destroyed = new_hp <= 0
+
+        # ==========================================
+        # GAME EVENT: BASE DAMAGE
+        # ==========================================
+
         supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
-            "target_player_id": target_player_id,
-            "event_type": "player_eliminated",
-            "description": f"{target_name} tereliminasi oleh {player_name}",
+            "event_type": "base_damage",
+            "description": (
+                f"Tim {attacker} menembak Base {defender} "
+                f"(Weapon Lv.{weapon_level}) -{damage} HP"
+            ),
             "event_data": {
-                "eliminated_player_id": target_player_id,
-                "killer_player_id": data.player_id,
-            },
+                "station_code": station_code,
+                "attacker_team_code": attacker,
+                "defender_team_code": defender,
+                "weapon_level": weapon_level,
+                "damage": damage,
+                "base_health": new_hp,
+                "base_max_health": BASE_MAX_HEALTH,
+            }
         }).execute()
-      except Exception as elim_err:
-        print("ELIMINATION EVENT ERROR:", repr(elim_err))
-    return {
-        "success": True,
-        "message": (
-            "Tembakan mengenai target"
-            if not blocked
-            else "Target kebal (Ghost Mode)"
-        ),
-        "weapon_level": weapon_level,
-        "weapon_damage": weapon_damage,
-        "damage_applied": damage_applied,
-        "target_player_id": target_player_id,
-        "target_plate": target_plate,
-        "target_health": health_result.get("current_health"),
-        "target_eliminated": health_result.get("is_eliminated", False),
-        "blocked_by_ghost_mode": blocked,
-        "event": event_response.data[0] if event_response.data else None,
-    }
 
-  except HTTPException:
-    raise
-  except Exception as error:
-    print("SHOOT ERROR:", repr(error))
-    raise HTTPException(
-        status_code=500, detail="Gagal mencatat aktivitas tembakan"
-    )
+        # ==========================================
+        # BASE DESTROYED
+        # ==========================================
+
+        winner = None
+        match_status = "active"
+
+        if destroyed:
+            _eliminate_team(
+                match_id,
+                defender_team_id
+            )
+
+            remaining = (
+                supabase.table("match_teams")
+                .select("team_id, base_health, teams(team_code)")
+                .eq("match_id", match_id)
+                .gt("base_health", 0)
+                .execute()
+                .data or []
+            )
+
+            if len(remaining) == 1:
+                winner = str(
+                    (remaining[0].get("teams") or {}).get(
+                        "team_code", ""
+                    )
+                ).upper() or attacker
+
+                finished = (
+                    supabase.table("matches")
+                    .update({
+                        "status": "completed",
+                        "ended_at": datetime.now(
+                            timezone.utc
+                        ).isoformat(),
+                        "winner_team_code": winner
+                    })
+                    .eq("id", match_id)
+                    .eq("status", "active")
+                    .execute()
+                )
+
+                if finished.data:
+                    match_status = "completed"
+
+            supabase.table("game_events").insert({
+                "match_id": match_id,
+                "actor_player_id": data.player_id,
+                "event_type": "base_destroyed",
+                "description": (
+                    f"Base {defender} HANCUR oleh Tim {attacker}. "
+                    f"Tim {defender} kalah."
+                    + (
+                        f" Tim {winner} MEMENANGKAN pertandingan!"
+                        if winner else ""
+                    )
+                ),
+                "event_data": {
+                    "station_code": station_code,
+                    "attacker_team_code": attacker,
+                    "defender_team_code": defender,
+                    "winner_team_code": winner,
+                }
+            }).execute()
+
+        # ==========================================
+        # RESPONSE
+        # ==========================================
+
+        if destroyed:
+            message = (
+                f"BASE {defender} HANCUR! "
+                f"Tim {defender} kalah."
+                + (
+                    f" TIM {winner} MENANG!"
+                    if winner else ""
+                )
+            )
+        else:
+            message = (
+                f"Base {defender} terkena -{damage} HP "
+                f"(Mk-{weapon_level}). "
+                f"Sisa {new_hp}/{BASE_MAX_HEALTH}"
+            )
+
+        return {
+            "success": True,
+            "message": message,
+            "attacker_team_code": attacker,
+            "defender_team_code": defender,
+            "weapon_level": weapon_level,
+            "damage": damage,
+            "base_health": new_hp,
+            "base_max_health": BASE_MAX_HEALTH,
+            "destroyed": destroyed,
+            "winner_team_code": winner,
+            "match_status": match_status,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+        print("BASE ATTACK ERROR:", repr(error))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Terjadi kesalahan saat menembak base"
+        )
+
+def shoot_player(match_id: str, data: PlayerShootRequest):
+    try:
+        match_response = (
+            supabase.table("matches")
+            .select("id, status")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not match_response.data:
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+
+        if match_response.data[0].get("status") != "active":
+            raise HTTPException(status_code=400, detail="Pertandingan belum aktif")
+
+        member_response = (
+            supabase.table("match_players")
+            .select("player_id, team_id, current_health, is_eliminated, weapon_level")
+            .eq("match_id", match_id)
+            .eq("player_id", data.player_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not member_response.data:
+            raise HTTPException(status_code=403, detail="Pemain tidak tergabung dalam pertandingan")
+
+        member = member_response.data[0]
+        if member.get("is_eliminated") or (
+            member.get("current_health") is not None
+            and member.get("current_health") <= 0
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Pemain sudah tereliminasi dan tidak dapat menembak",
+            )
+
+        weapon_level = int(member.get("weapon_level") or 1)
+        weapon_damage = WEAPON_DAMAGE_BY_LEVEL.get(weapon_level, 10)
+
+        require_gun = _is_gun_required(match_id)
+        now = time.monotonic()
+        cooldown_key = (match_id, data.player_id)
+        if now - _last_shot_at.get(cooldown_key, 0) < SHOOT_COOLDOWN_SECONDS:
+            raise HTTPException(status_code=429, detail="Senjata sedang cooldown")
+
+        target_plate = None
+        target_player_id = data.target_player_id
+        detection = {"detected": bool(target_player_id), "confidence": 0.0}
+        gun_detected_now = False
+
+        if data.image:
+            from app.Services import gun_detector, plat_service
+            frame = gun_detector.decode_image(data.image)
+            if frame is None:
+                raise HTTPException(status_code=400, detail="Gambar tidak valid")
+            try:
+                plat_res = plat_service.detect_plates(frame)
+                target_plate = plat_res.get("target_plate")
+                if target_plate:
+                    detected_target_id = _find_target_by_plate(match_id, target_plate)
+                    if detected_target_id:
+                        target_player_id = detected_target_id
+                    detection = {
+                        "detected": True,
+                        "confidence": (float(target_plate.get("confidence_tim") or 0) + float(target_plate.get("confidence_nomor") or 0)) / 2,
+                    }
+            except Exception as error:
+                print("SHOOT PLATE RECHECK WARNING:", repr(error))
+
+            if require_gun:
+                try:
+                    gun_res = gun_detector.detect_gun(frame)
+                    if gun_res.get("detected"):
+                        gun_detected_now = True
+                        _last_gun_seen[(match_id, data.player_id)] = now
+                except Exception as error:
+                    print("SHOOT GUN RECHECK WARNING:", repr(error))
+
+        if require_gun:
+            gun_ok = gun_detected_now or ((now - _last_gun_seen.get((match_id, data.player_id), 0)) <= GUN_GRACE_SECONDS)
+            if not gun_ok:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Prop senjata belum terdeteksi. Arahkan kamera ke prop senjata dan plat lawan.",
+                )
+
+        if not target_player_id:
+            raise HTTPException(status_code=400, detail="Plat target belum terdeteksi. Arahkan kamera ke plat musuh.")
+
+        if target_player_id == data.player_id:
+            raise HTTPException(status_code=400, detail="Tidak dapat menembak diri sendiri")
+
+        target_response = (
+            supabase.table("match_players")
+            .select("player_id, team_id, is_eliminated, current_health")
+            .eq("match_id", match_id)
+            .eq("player_id", target_player_id)
+            .limit(1)
+            .execute()
+        )
+        if not target_response.data:
+            raise HTTPException(status_code=404, detail="Target tidak tergabung dalam pertandingan")
+        target = target_response.data[0]
+        if target.get("team_id") == member.get("team_id"):
+            raise HTTPException(status_code=400, detail="Tidak dapat menembak rekan satu tim")
+        if target.get("is_eliminated"):
+            raise HTTPException(status_code=400, detail="Target sudah tereliminasi")
+
+        _last_shot_at[cooldown_key] = now
+
+        names = {}
+        names_response = (
+            supabase.table("players")
+            .select("id, username, full_name")
+            .in_("id", [data.player_id, target_player_id])
+            .execute()
+        )
+        for row in names_response.data or []:
+            names[row["id"]] = (
+                row.get("full_name") or row.get("username") or "Pemain"
+            )
+        player_name = names.get(data.player_id, "Pemain")
+        target_name = names.get(target_player_id, "Target")
+
+        # Kurangi HP target (Ghost Mode & eliminasi ditangani update_player_health)
+        health_result = update_player_health(
+            match_id,
+            HealthUpdate(
+                player_id=target_player_id, action="damage", amount=weapon_damage
+            ),
+            record_event=False,
+        )
+        blocked = bool(health_result.get("blocked_by_ghost_mode"))
+        damage_applied = 0 if blocked else weapon_damage
+
+        event_response = (
+            supabase.table("game_events")
+            .insert({
+                "match_id": match_id,
+                "actor_player_id": data.player_id,
+                "target_player_id": target_player_id,
+                "event_type": "player_damage",
+                "description": (
+                    f"{player_name} menembak {target_name} (Weapon"
+                    f" Lv.{weapon_level}) -{damage_applied} HP"
+                    + (" [Ghost Mode]" if blocked else "")
+                ),
+                "event_data": {
+                    "action": "shoot",
+                    "weapon_level": weapon_level,
+                    "weapon_damage": weapon_damage,
+                    "damage_applied": damage_applied,
+                    "target_health": health_result.get("current_health"),
+                    "target_eliminated": health_result.get("is_eliminated", False),
+                    "detection_confidence": detection.get("confidence", 0),
+                    "plat_detected": target_plate,
+                },
+            })
+            .execute()
+        )
+
+        return {
+            "success": True,
+            "message": (
+                "Tembakan mengenai target"
+                if not blocked
+                else f"{target_name} sedang melakukan Ghost Mode, kamu tidak bisa menembaknya"
+            ),
+            "target_name": target_name,
+            "ghost_mode_remaining_seconds": health_result.get("ghost_mode_remaining_seconds", 0) if blocked else 0,
+            "weapon_level": weapon_level,
+            "weapon_damage": weapon_damage,
+            "damage_applied": damage_applied,
+            "target_player_id": target_player_id,
+            "target_plate": target_plate,
+            "target_health": health_result.get("current_health"),
+            "target_eliminated": health_result.get("is_eliminated", False),
+            "blocked_by_ghost_mode": blocked,
+            "event": event_response.data[0] if event_response.data else None,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as error:
+        print("SHOOT ERROR:", repr(error))
+        raise HTTPException(
+            status_code=500, detail="Gagal mencatat aktivitas tembakan"
+        )
 
 # ==========================================
 # BASE SHUTDOWN CONTROLLERS
@@ -799,6 +1547,8 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
 
 def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
     """Validasi awal dan umumkan ancaman shutdown ke tim pemilik base."""
+    if not BASE_SHUTDOWN_ENABLED:
+        raise HTTPException(status_code=410, detail=BASE_SHUTDOWN_DISABLED_MSG)
     try:
         match_res = supabase.table("matches").select("id,status").eq("id", match_id).limit(1).execute()
         if not match_res.data:
@@ -864,6 +1614,8 @@ def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
 
 def complete_base_shutdown(match_id: str, data: BaseShutdownRequest):
     """Finalisasi shutdown base setelah countdown di Player Portal selesai."""
+    if not BASE_SHUTDOWN_ENABLED:
+        raise HTTPException(status_code=410, detail=BASE_SHUTDOWN_DISABLED_MSG)
     try:
         match_res = supabase.table("matches").select("id,status,winner_team_code").eq("id", match_id).limit(1).execute()
         if not match_res.data:
@@ -959,10 +1711,14 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
         if match_response.data[0].get("status") != "active":
             raise HTTPException(status_code=400, detail="Ghost Mode hanya dapat diambil saat pertandingan aktif")
 
-        prefix = "OPS-GHOST-MODE:"
+        # Ghost Mode (OPS-GHOST-MODE:GM-001) atau Rover (OPS-ROVER:RV-001); Rover memakai
+        # mekanisme yang sama, stationnya juga terdaftar di ghost_mode_stations.
         payload = data.qr_payload.strip()
-        if not payload.startswith(prefix):
-            raise HTTPException(status_code=400, detail="QR Code bukan QR Treasure Ghost Mode")
+        prefix = next((p for p in ("OPS-GHOST-MODE:", ROVER_QR_PREFIX) if payload.startswith(p)), None)
+        if not prefix:
+            raise HTTPException(status_code=400, detail="QR Code bukan QR Treasure Ghost Mode / Rover")
+        is_rover = prefix == ROVER_QR_PREFIX
+        feature = "Rover" if is_rover else "Ghost Mode"
         station_code = payload[len(prefix):].strip()
         if not station_code or len(station_code) > 80:
             raise HTTPException(status_code=400, detail="Kode treasure tidak valid")
@@ -971,7 +1727,7 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
             .select("station_code, station_name, duration_seconds, is_active")
             .eq("station_code", station_code).limit(1).execute())
         if not station_response.data or not station_response.data[0].get("is_active"):
-            raise HTTPException(status_code=404, detail="Treasure Ghost Mode tidak ditemukan atau nonaktif")
+            raise HTTPException(status_code=404, detail=f"Treasure {feature} tidak ditemukan atau nonaktif")
         station = station_response.data[0]
 
         member_response = (supabase.table("match_players")
@@ -981,7 +1737,7 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
             raise HTTPException(status_code=403, detail="Pemain tidak tergabung dalam pertandingan")
         member = member_response.data[0]
         if member.get("is_eliminated") or member.get("player_status") == "eliminated":
-            raise HTTPException(status_code=400, detail="Pemain tereliminasi tidak dapat mengambil Ghost Mode")
+            raise HTTPException(status_code=400, detail=f"Pemain tereliminasi tidak dapat mengambil {feature}")
 
         now = datetime.now(timezone.utc)
         current_until = member.get("ghost_mode_until")
@@ -989,16 +1745,24 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
             try:
                 expiry = datetime.fromisoformat(str(current_until).replace("Z", "+00:00"))
                 if expiry > now:
-                    raise HTTPException(status_code=409, detail="Ghost Mode masih aktif")
+                    raise HTTPException(status_code=409, detail="Mode kebal (Ghost Mode / Rover) masih aktif")
             except ValueError:
                 pass
+
+        # Rover: tiap station hanya SEKALI per pertandingan untuk SEMUA pemain
+        if is_rover:
+            taken = (supabase.table("ghost_mode_scans")
+                .select("player_id")
+                .eq("match_id", match_id).eq("station_code", station_code).limit(1).execute().data or [])
+            if taken:
+                raise HTTPException(status_code=409, detail=f"Rover {station_code} sudah dipakai pemain lain pada pertandingan ini")
 
         try:
             supabase.table("ghost_mode_scans").insert({
                 "match_id": match_id, "player_id": data.player_id, "station_code": station_code
             }).execute()
         except Exception:
-            raise HTTPException(status_code=409, detail="Treasure Ghost Mode ini sudah pernah diambil pada pertandingan ini")
+            raise HTTPException(status_code=409, detail=f"Treasure {feature} ini sudah pernah diambil pada pertandingan ini")
 
         duration = max(1, min(int(station.get("duration_seconds") or 30), 3600))
         expires_at = now + timedelta(seconds=duration)
@@ -1006,20 +1770,21 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
             .update({"ghost_mode_until": expires_at.isoformat()})
             .eq("match_id", match_id).eq("player_id", data.player_id).execute())
         if not update_response.data:
-            raise HTTPException(status_code=500, detail="Gagal mengaktifkan Ghost Mode")
+            raise HTTPException(status_code=500, detail=f"Gagal mengaktifkan {feature}")
 
         player_name = _get_player_display_name(data.player_id)
         supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
-            "event_type": "ghost_mode_activated",
-            "description": f"{player_name} mengaktifkan Ghost Mode selama {duration} detik",
-            "event_data": {"station_code": station_code, "duration_seconds": duration, "ghost_mode_until": expires_at.isoformat()}
+            "event_type": "rover_activated" if is_rover else "ghost_mode_activated",
+            "description": f"Pemain mengaktifkan {feature} selama {duration} detik",
+            "event_data": {"station_code": station_code, "duration_seconds": duration, "ghost_mode_until": expires_at.isoformat(), "source": "rover" if is_rover else "ghost_mode"}
         }).execute()
 
         return {
             "success": True,
-            "message": f"Ghost Mode aktif selama {duration} detik! Kamu kebal terhadap serangan.",
+            "message": f"{feature} aktif selama {duration} detik! Kamu kebal terhadap serangan.",
+            "feature": "rover" if is_rover else "ghost_mode",
             "player_id": data.player_id,
             "duration_seconds": duration,
             "ghost_mode_until": expires_at.isoformat()
@@ -1355,6 +2120,133 @@ def clear_match_events(match_id: str):
             detail="Gagal menghapus event pertandingan"
         )
 
+
+
+def _fetch_all_match_events(match_id: str, page_size: int = 1000, max_pages: int = 50):
+    """Ambil seluruh game_events sebuah match dengan paginasi.
+
+    Supabase membatasi 1000 baris per query, sedangkan event gerakan pemain
+    dicatat terus-menerus, sehingga tanpa paginasi statistik bisa terpotong.
+    """
+    events = []
+    for page in range(max_pages):
+        start = page * page_size
+        response = (
+            supabase.table("game_events")
+            .select("*")
+            .eq("match_id", match_id)
+            .order("created_at")
+            .range(start, start + page_size - 1)
+            .execute()
+        )
+        rows = response.data or []
+        events.extend(rows)
+        if len(rows) < page_size:
+            break
+    return events
+
+
+def _parse_iso_datetime(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def get_match_result(match_id: str):
+    """Ringkasan hasil pertandingan untuk layar 'match selesai' di player app."""
+    try:
+        match_res = (
+            supabase.table("matches")
+            .select("id, status, started_at, ended_at, winner_team_code")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+        if not match_res.data:
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+
+        match_data = match_res.data[0]
+        if match_data.get("status") != "completed":
+            raise HTTPException(status_code=409, detail="Pertandingan belum selesai")
+
+        winner = match_data.get("winner_team_code")
+
+        # Alasan pertandingan berakhir
+        reason = "admin"
+        reason_text = "Pertandingan diakhiri oleh admin"
+        end_events = (
+            supabase.table("game_events")
+            .select("event_type, event_data")
+            .eq("match_id", match_id)
+            .in_("event_type", ["base_destroyed", "base_shutdown_success", "match_completed"])
+            .execute()
+        ).data or []
+        # Sistem Base HP: event base_destroyed yang mencatat pemenang = base terakhir yang
+        # hancur dan mengakhiri pertandingan (base yang hancur lebih dulu tidak dihitung).
+        final_destroyed = next(
+            (e for e in end_events
+             if e.get("event_type") == "base_destroyed" and (e.get("event_data") or {}).get("winner_team_code")),
+            None,
+        )
+        base_event = next((e for e in end_events if e.get("event_type") == "base_shutdown_success"), None)
+        elimination_event = next((e for e in end_events if e.get("event_type") == "match_completed"), None)
+        if final_destroyed:
+            defender = (final_destroyed.get("event_data") or {}).get("defender_team_code")
+            reason = "base_destroyed"
+            reason_text = f"Base {defender} hancur (HP 0)" if defender else "Base lawan hancur (HP 0)"
+        elif base_event:
+            reason = "base_shutdown"
+            defender = (base_event.get("event_data") or {}).get("defender_team_code")
+            reason_text = f"Base {defender} dinonaktifkan" if defender else "Base lawan dinonaktifkan"
+        elif elimination_event:
+            reason = "team_elimination"
+            reason_text = "Seluruh tim lawan tereliminasi"
+
+        # Durasi pertandingan
+        started = _parse_iso_datetime(match_data.get("started_at"))
+        ended = _parse_iso_datetime(match_data.get("ended_at"))
+        duration_seconds = None
+        if started and ended:
+            duration_seconds = max(0, int((ended - started).total_seconds()))
+
+        # Statistik pemain (urut: hit terbanyak, lalu akurasi, lalu tembakan paling sedikit)
+        analytics = get_match_analytics(match_id)
+        players = sorted(
+            analytics.get("players", []),
+            key=lambda p: (
+                -(p.get("total_hit_given") or 0),
+                -(p.get("accuracy_percent") or 0),
+                p.get("total_shots") or 0,
+            ),
+        )
+        for index, entry in enumerate(players, start=1):
+            entry["rank"] = index
+            entry["distance_meters"] = round(entry.get("distance_meters") or 0, 1)
+            entry["is_mvp"] = index == 1 and (entry.get("total_hit_given") or 0) > 0
+
+        return {
+            "success": True,
+            "match_id": match_id,
+            "status": "completed",
+            "winner_team_code": winner,
+            "reason": reason,
+            "reason_text": reason_text,
+            "started_at": match_data.get("started_at"),
+            "ended_at": match_data.get("ended_at"),
+            "duration_seconds": duration_seconds,
+            "players": players,
+            "teams": analytics.get("teams", []),
+        }
+    except HTTPException:
+        raise
+    except Exception as error:
+        print("GET MATCH RESULT ERROR:", repr(error))
+        raise HTTPException(status_code=500, detail="Gagal mengambil hasil pertandingan")
+
+
 def get_match_analytics(match_id: str):
     """Mengambil statistik setiap pemain untuk Match History Dashboard."""
     try:
@@ -1411,14 +2303,7 @@ def get_match_analytics(match_id: str):
         }
 
         # 4. Ambil seluruh event pertandingan
-        events_response = (
-            supabase.table("game_events")
-            .select("*")
-            .eq("match_id", match_id)
-            .execute()
-        )
-
-        events = events_response.data or []
+        events = _fetch_all_match_events(match_id)
 
         # 5. Siapkan statistik setiap pemain
         analytics = {}
@@ -1478,9 +2363,12 @@ def get_match_analytics(match_id: str):
 
                 distance = event_data.get("distance_meters", 0)
 
+                # distance_meters pada event player_movement bersifat kumulatif,
+                # jadi yang dipakai adalah nilai terbesar (bukan hasil penjumlahan).
                 try:
-                    analytics[actor_key]["distance_meters"] += float(
-                        distance or 0
+                    analytics[actor_key]["distance_meters"] = max(
+                        analytics[actor_key]["distance_meters"],
+                        float(distance or 0)
                     )
                 except (TypeError, ValueError):
                     pass
