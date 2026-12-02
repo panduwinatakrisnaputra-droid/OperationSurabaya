@@ -1762,9 +1762,7 @@ async function returnToLobbyAfterMatch() {
     shootCooldown = false;
     playerEliminated = false;
 
-    if (document.fullscreenElement) {
-      try { await document.exitFullscreen(); } catch (_) {}
-    }
+    // Layar penuh + landscape sengaja dipertahankan sampai pemain keluar sendiri.
 
     const shootButton = $('shootBtn');
     if (shootButton) {
@@ -3081,9 +3079,7 @@ function resetPortal(message) {
   playerEliminated = false;
   document.body.classList.remove('in-gameplay');
 
-  if (document.fullscreenElement) {
-    document.exitFullscreen?.().catch(() => {});
-  }
+  // Layar penuh + landscape sengaja dipertahankan sampai pemain keluar sendiri.
 
   const overlay = $('eliminatedOverlay');
   if (overlay) overlay.classList.add('hidden');

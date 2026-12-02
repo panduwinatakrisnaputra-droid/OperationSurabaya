@@ -1316,7 +1316,7 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
@@ -1328,8 +1328,9 @@
   <script src="comms-player.js?v=10"></script>
 
   <script>
-    // Auto landscape saat game mulai (Android Chrome: fullscreen + orientation lock).
-    // iOS Safari tidak mendukung lock, jadi hanya menampilkan arahan putar HP.
+    // Landscape otomatis dari awal sampai akhir game.
+    // Android Chrome: satu ketukan -> fullscreen + kunci landscape, bertahan selama sesi.
+    // iOS Safari tidak mendukung kunci orientasi, jadi hanya menampilkan arahan putar HP.
     (function () {
       var prompt = document.getElementById('landscapePrompt');
       var btn = document.getElementById('landscapePromptBtn');
@@ -1339,13 +1340,13 @@
       var root = document.documentElement;
       var canLock = !!(so && so.lock);
       var canFs = !!(root.requestFullscreen || root.webkitRequestFullscreen);
-      var mq = window.matchMedia('(orientation: portrait)');
-      function inGame() { return document.body.classList.contains('in-gameplay'); }
+      var auto = canLock && canFs;
+      var mqPortrait = window.matchMedia('(orientation: portrait)');
+      var mqTouch = window.matchMedia('(pointer: coarse)');
       function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
       function unlock() { try { if (so && so.unlock) so.unlock(); } catch (e) {} }
       function showPrompt() {
-        if (!inGame() || !mq.matches) return;
-        var auto = canLock && canFs;
+        if (!mqTouch.matches || !mqPortrait.matches) return;   // hanya HP/tablet yang sedang portrait
         txt.textContent = auto
           ? 'Game ini dimainkan dalam mode landscape. Ketuk tombol di bawah, layar akan diputar otomatis.'
           : 'Putar HP kamu ke mode landscape (aktifkan auto-rotate) untuk bermain.';
@@ -1365,20 +1366,19 @@
       btn.addEventListener('click', async function () { await enter(); hidePrompt(); });
       document.addEventListener('fullscreenchange', function () {
         if (fsEl()) {
-          if (inGame() && canLock) so.lock('landscape').catch(function () {});
+          if (canLock) so.lock('landscape').catch(function () {});
         } else {
           unlock();
-          if (inGame()) showPrompt();
+          showPrompt();
         }
       });
-      function onOrientation() { if (!mq.matches) hidePrompt(); }
-      if (mq.addEventListener) mq.addEventListener('change', onOrientation);
-      else if (mq.addListener) mq.addListener(onOrientation);
-      new MutationObserver(function () {
-        if (inGame()) showPrompt();
-        else { hidePrompt(); unlock(); }
-      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-      if (inGame()) showPrompt();
+      function onOrientation() {
+        if (!mqPortrait.matches) hidePrompt();
+        else if (auto) showPrompt();
+      }
+      if (mqPortrait.addEventListener) mqPortrait.addEventListener('change', onOrientation);
+      else if (mqPortrait.addListener) mqPortrait.addListener(onOrientation);
+      showPrompt();
     })();
   </script>
 </body>
