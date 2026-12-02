@@ -1748,8 +1748,8 @@
 #gameplayCommsHud {
   --chat-left: 12px;
   --chat-bottom: 172px;   /* di atas tombol kamera depan & zoom */
-  --chat-width: min(340px, 44vw);
-  --chat-feed-max: min(150px, 28vh);
+  --chat-width: clamp(170px, 40vw, 250px);
+  --chat-feed-max: min(90px, 22vh);
 
   position: static !important;
   display: block !important;
@@ -1777,11 +1777,11 @@
   width: var(--chat-width) !important;
   max-width: none !important;
   display: grid !important;
-  grid-template-columns: auto 1fr auto;
-  grid-template-areas: "feed feed feed" "badge preview mic";
+  grid-template-columns: auto 1fr auto auto;
+  grid-template-areas: "feed feed feed feed" "badge preview toggle mic";
   align-items: center;
-  column-gap: 8px;
-  padding: 8px !important;
+  column-gap: 6px;
+  padding: 6px !important;
   margin: 0 !important;
   background: rgba(8, 16, 34, 0.58) !important;
   border: 1px solid rgba(110, 150, 255, 0.28) !important;
@@ -1824,8 +1824,8 @@
   margin: 0 !important;
   border: 0 !important;
   background: none !important;
-  font-size: 12px !important;
-  line-height: 1.4 !important;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
   color: #fff;
   text-align: left !important;
   text-shadow: 0 1px 2px #000;
@@ -1842,10 +1842,10 @@
 /* Baris bawah */
 #gameplayCommsTeamBadge {
   grid-area: badge;
-  padding: 4px 10px;
+  padding: 3px 8px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.1);
-  font: 700 12px/1.2 'DM Mono', monospace;
+  font: 700 11px/1.2 'DM Mono', monospace;
   white-space: nowrap;
 }
 #gameplayCommsSttPreview {
@@ -1865,15 +1865,15 @@
   align-items: center;
   justify-content: center;
   position: static !important;
-  width: 40px !important;
-  height: 40px !important;
-  min-width: 40px;
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px;
   padding: 0 !important;
   border-radius: 50% !important;
   background: rgba(10, 16, 23, 0.85) !important;
   color: #c7f36b !important;
   border: 1.5px solid #c7f36b !important;
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
   pointer-events: auto !important;
 }
@@ -1938,8 +1938,46 @@
 }
 
 @media (max-height: 520px) {
-  #gameplayCommsHud { --chat-bottom: 96px; --chat-feed-max: min(90px, 24vh); }
+  #gameplayCommsHud { --chat-bottom: 96px; --chat-feed-max: min(60px, 20vh); }
 }
 @media (max-width: 700px) {
   #gameplayEventLog { top: 64px !important; right: 8px !important; }
+}
+
+/* ---------- MINIMIZE ---------- */
+#gameplayCommsMinBtn {
+  grid-area: toggle;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font: 700 11px/1 'DM Mono', monospace;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#gameplayCommsMinBtn.has-unread {
+  background: #ff777d;
+  border-color: #ff777d;
+  color: #0a1017;
+}
+#gameplayCommsHud > section.is-min {
+  width: auto !important;
+  grid-template-columns: auto auto;
+  grid-template-areas: "toggle mic";
+  padding: 5px !important;
+}
+#gameplayCommsHud > section.is-min #gameplayCommsChatBox,
+#gameplayCommsHud > section.is-min #gameplayCommsTeamBadge,
+#gameplayCommsHud > section.is-min #gameplayCommsSttPreview {
+  display: none !important;
+}
+@media (max-width: 600px) {
+  #gameplayCommsTeamBadge { display: none !important; }
 }

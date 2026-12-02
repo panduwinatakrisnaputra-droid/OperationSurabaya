@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
   <link rel="stylesheet" href="pose-heal/poseHeal.css">
 </head>
 
@@ -882,6 +882,7 @@
           </div>
           <div id="gameplayCommsChatBox" class="gameplay-comms-feed"></div>
           <div class="gameplay-comms-controls">
+            <button type="button" id="gameplayCommsMinBtn" class="gameplay-comms-min" aria-label="Kecilkan chat" aria-expanded="true">▾</button>
             <button type="button" id="gameplaySttBtn" class="gameplay-stt-btn" title="Aktifkan mikrofon" aria-label="Aktifkan mikrofon">🎙</button>
             <input type="text" id="gameplayChatInput" maxlength="1000" placeholder="Ketik pesan ke tim..." autocomplete="off">
             <button type="button" id="gameplaySendBtn" class="gameplay-send-btn">KIRIM ↗</button>
@@ -1317,6 +1318,39 @@
 
   <!-- TACTICAL COMMS -->
   <script src="comms-player.js?v=10"></script>
+  <script>
+    // Minimize/expand panel chat comms (state diingat di perangkat)
+    (function () {
+      var panel = document.querySelector('#gameplayCommsHud > section');
+      var btn = document.getElementById('gameplayCommsMinBtn');
+      var feed = document.getElementById('gameplayCommsChatBox');
+      if (!panel || !btn) return;
+      var KEY = 'gameplayCommsMin', unread = 0;
+      function render(min) {
+        panel.classList.toggle('is-min', min);
+        btn.classList.toggle('has-unread', min && unread > 0);
+        btn.setAttribute('aria-expanded', String(!min));
+        btn.setAttribute('aria-label', min ? 'Buka chat' : 'Kecilkan chat');
+        btn.textContent = min ? (unread > 0 ? '▴ ' + (unread > 9 ? '9+' : unread) : '▴') : '▾';
+      }
+      function setMin(min) {
+        if (!min) unread = 0;
+        render(min);
+        try { localStorage.setItem(KEY, min ? '1' : '0'); } catch (e) {}
+      }
+      var saved = false;
+      try { saved = localStorage.getItem(KEY) === '1'; } catch (e) {}
+      render(saved);
+      btn.addEventListener('click', function () { setMin(!panel.classList.contains('is-min')); });
+      if (feed && window.MutationObserver) {
+        new MutationObserver(function (records) {
+          if (!panel.classList.contains('is-min')) return;
+          records.forEach(function (r) { unread += r.addedNodes.length; });
+          render(true);
+        }).observe(feed, { childList: true });
+      }
+    })();
+  </script>
 
 </body>
 </html>
