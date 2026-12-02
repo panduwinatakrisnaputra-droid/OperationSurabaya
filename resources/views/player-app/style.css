@@ -2026,3 +2026,78 @@
   .base-attack-button { padding: 8px !important; }
   .base-shutdown-countdown { font-size: 26px; padding: 4px; }
 }
+
+
+/* ==========================================================
+   LOGIN / REGISTER: satu layar penuh di landscape, tanpa scroll ke bawah
+   (hanya HP/layar pendek; desktop tidak berubah)
+   - hero, footer disembunyikan; topbar dirampingkan
+   - judul + tab LOGIN/REGISTER satu baris
+   - kamera di kiri, form di kanan; form register jadi 2 kolom
+   ========================================================== */
+@media (orientation: landscape) and (max-height: 700px) {
+  body:has(#loginPanel:not(.hidden)) { min-height: 100vh; min-height: 100dvh; }
+  body:has(#loginPanel:not(.hidden)) .hero,
+  body:has(#loginPanel:not(.hidden)) footer { display: none !important; }
+  body:has(#loginPanel:not(.hidden)) .topbar { height: 40px; }
+  body:has(#loginPanel:not(.hidden)) .topbar .brand small { display: none; }
+  body:has(#loginPanel:not(.hidden)) .brand-mark { width: 26px; height: 26px; font-size: 17px; }
+  body:has(#loginPanel:not(.hidden)) .shell { max-width: none; padding: 8px 14px; }
+
+  body:has(#loginPanel:not(.hidden)) #loginPanel {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+    margin: 0;
+    padding: 10px 14px;
+  }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .section-head { margin: 0 0 8px; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .section-head .eyebrow { display: none; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .section-head h2 { font-size: 22px; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .auth-tabs { margin: 0 0 8px; }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .auth-tab { padding: 8px 16px; }
+
+  body:has(#loginPanel:not(.hidden)) #loginPanel .login-grid {
+    grid-column: 1 / -1;
+    --cam-w: min(46vw, calc((100vh - 130px) * 4 / 3));
+    --cam-w: min(46vw, calc((100dvh - 130px) * 4 / 3));
+    grid-template-columns: var(--cam-w) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  body:has(#loginPanel:not(.hidden)) #loginPanel .scan-box { min-height: 0 !important; }
+  body:has(#loginPanel:not(.hidden)) .camera-perm-icon { font-size: 24px; }
+  body:has(#loginPanel:not(.hidden)) .camera-perm-prompt p { font-size: 11px; margin: 4px 0; }
+  body:has(#loginPanel:not(.hidden)) .camera-perm-prompt button { padding: 8px 12px; }
+
+  /* Form */
+  body:has(#loginPanel:not(.hidden)) .form-area { justify-content: flex-start; }
+  body:has(#loginPanel:not(.hidden)) .form-area label { margin: 0 0 3px; font-size: 10px; }
+  body:has(#loginPanel:not(.hidden)) .form-area input { padding: 8px 10px; margin-bottom: 6px; }
+  body:has(#loginPanel:not(.hidden)) .form-area .btn { padding: 10px 14px; }
+  body:has(#loginPanel:not(.hidden)) .form-area .hint { margin: 6px 0 0; font-size: 10px; line-height: 1.4; }
+  body:has(#loginPanel:not(.hidden)) .face-login-intro p { margin: 0 0 8px; font-size: 11px; line-height: 1.4; }
+
+  /* Register: 2 kolom */
+  body:has(#loginPanel:not(.hidden)) #registerFields:not(.hidden) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
+    align-items: end;
+  }
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(1) { grid-column: 1; grid-row: 1; }   /* label Player ID */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(2) { grid-column: 1; grid-row: 2; }   /* input Player ID */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(4) { grid-column: 2; grid-row: 1; }   /* label Username */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(5) { grid-column: 2; grid-row: 2; }   /* input Username */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(6) { grid-column: 1; grid-row: 3; }   /* label Nama */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(7) { grid-column: 1; grid-row: 4; }   /* input Nama */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(8) { grid-column: 2; grid-row: 3; }   /* label Email */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(9) { grid-column: 2; grid-row: 4; }   /* input Email */
+  body:has(#loginPanel:not(.hidden)) #registerFields > :nth-child(3) { grid-column: 1 / -1; grid-row: 5; font-size: 9px; margin: 0 0 6px; } /* hint Player ID */
+  body:has(#loginPanel:not(.hidden)) #registerFields > .biometric-box { grid-column: 1 / -1; grid-row: 6; margin: 0 0 6px; }
+  body:has(#loginPanel:not(.hidden)) #registerFields > .biometric-box label { display: none; }
+  body:has(#loginPanel:not(.hidden)) #registerFields > #registerBtn { grid-column: 1 / -1; grid-row: 7; }
+  body:has(#loginPanel:not(.hidden)) #registerFields > #registerHint { display: none; }
+  body:has(#loginPanel:not(.hidden)) .biometric-indicator { padding: 6px 10px; font-size: 0.75rem; }
+}
