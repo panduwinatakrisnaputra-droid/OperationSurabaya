@@ -2919,7 +2919,9 @@ $('shootBtn').addEventListener('click', sendShootEvent);
 $('targetSelect')?.addEventListener('change', updateShootButtonReadiness);
 
 $('fullscreenBtn')?.addEventListener('click', () => {
-  const target = $('gameplayPanel') || document.documentElement;
+  // Fullscreen harus di seluruh halaman (bukan hanya gameplayPanel), kalau tidak
+  // jendela scan QR (upgrade, ghost/rover, base) yang ada di luar panel tidak akan tampil.
+  const target = document.documentElement;
   if (!document.fullscreenElement) {
     target.requestFullscreen?.().catch(() => {});
   } else {
