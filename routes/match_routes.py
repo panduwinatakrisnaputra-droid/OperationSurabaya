@@ -14,6 +14,7 @@ from app.Models.match import (
     BaseAttackRequest,
     PlayerMovementRequest,
     ToggleRequireGunRequest,
+    PoseHealSessionRequest,
 )
 
 from app.Http.Controllers import match_controller, gameplay_controller
@@ -66,6 +67,10 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
 @router.get("/{match_id}/pose-heal/{player_id}")
 def get_pose_heal_status(match_id: str, player_id: str):
     return gameplay_controller.get_pose_heal_status(match_id, player_id)
+
+@router.post("/{match_id}/pose-heal/session")
+def start_pose_heal_session(match_id: str, data: PoseHealSessionRequest):
+    return gameplay_controller.start_pose_heal_session(match_id, data)
 
 @router.post("/{match_id}/detect-plate")
 def detect_plate(match_id: str, data: GunDetectRequest):

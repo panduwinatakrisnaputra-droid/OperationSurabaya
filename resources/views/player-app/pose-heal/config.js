@@ -1,23 +1,26 @@
 // pose-heal/config.js — konstanta Pose Detection for Heal untuk Player Portal Operasi_Surabaya.
-// Disalin dari config.js proyek "simulasi ai" (bagian Pose Heal saja). poseHeal.js di folder ini
-// SAMA PERSIS dengan versi simulasi; bila mengubah aturan, ubah di kedua tempat.
 //
-// Aturan yang ditegakkan backend (gameplay_controller.py): +10 HP per gerakan, maks max_health,
-// tiap gerakan sekali per pemain per pertandingan (tabel pose_heal_moves).
+// Konsep (acak): scan QR base sendiri → server mengacak 2 gerakan → tiap gerakan:
+//   animasi tutorial → bersiap 5 dtk → dinilai: butuh 6 dtk gerakan BENAR dalam jendela 10 dtk.
+//   Tiap gerakan lulus = +5 HP, jadi satu sesi (2 gerakan) maksimal +10 HP.
+// Angka HP & jumlah gerakan ditegakkan backend (gameplay_controller.py: POSE_HEAL_*); nilai dari
+// server (respons /pose-heal/session) dipakai untuk tampilan bila tersedia.
 
-import { URUTAN, TAMBAH_DARAH } from './proyek_militer_pose/web/aturan.js';
+import { URUTAN } from './proyek_militer_pose/web/aturan.js';
 
-export const HP_PLAYER_AWAL = 100;                 // = match_players.max_health
+export const HP_PLAYER_AWAL = 100;                 // = match_players.max_health (cadangan)
 
-export const POSE_GERAKAN  = URUTAN;               // 10 gerakan (= POSE_HEAL_MOVES di backend)
-export const POSE_HEAL_HP  = TAMBAH_DARAH;         // +10 HP (= POSE_HEAL_AMOUNT di backend)
-export const POSE_GERAK_MS = 10000;                // jendela penilaian 10 detik
-export const POSE_BENAR_MS = 6000;                 // lulus bila total gerakan BENAR ≥ 6 dtk dalam jendela itu
+export const POSE_GERAKAN       = URUTAN;          // 10 gerakan yang bisa diacak (= POSE_HEAL_MOVES)
+export const POSE_GERAKAN_SESI  = 2;               // gerakan acak per sesi (= POSE_HEAL_MOVES_PER_SESSION)
+export const POSE_HEAL_HP       = 5;               // +5 HP per gerakan lulus (= POSE_HEAL_AMOUNT)
+export const POSE_GERAK_MS      = 10000;           // jendela penilaian 10 detik per gerakan
+export const POSE_BENAR_MS      = 6000;            // lulus bila total gerakan BENAR ≥ 6 dtk dalam jendela itu
 
-export const POSE_TUTORIAL_MS       = 5000;        // animasi pengganti (video diputar sampai selesai)
-export const POSE_BERSIAP_MS        = 5000;        // hitung mundur persiapan
-export const POSE_TUNGGU_DETEKSI_MS = 15000;       // batas menunggu gerakan terdeteksi (hijau)
-export const POSE_HASIL_MS          = 2500;        // lama menampilkan hasil
+export const POSE_TUTORIAL_MS   = 5000;            // animasi pengganti (video diputar sampai selesai)
+export const POSE_BERSIAP_MS    = 5000;            // hitung mundur persiapan
+export const POSE_HASIL_MS      = 2600;            // lama menampilkan hasil tiap gerakan
+export const POSE_ACAK_MIN_MS   = 2200;            // durasi minimal animasi pengacakan
+export const POSE_RENCANA_MS    = 3500;            // jeda menampilkan 2 gerakan terpilih sebelum mulai
 
 // Video tutorial per gerakan (folder Gerakan/ di sebelah file ini)
 const video = f => new URL(`./Gerakan/${f}`, import.meta.url).href;

@@ -2101,3 +2101,102 @@
   body:has(#loginPanel:not(.hidden)) #registerFields > #registerHint { display: none; }
   body:has(#loginPanel:not(.hidden)) .biometric-indicator { padding: 6px 10px; font-size: 0.75rem; }
 }
+
+/* =====================================================================
+   GHOST MODE TARGET — info di tampilan tembak utama
+   ===================================================================== */
+.ghost-target-banner {
+  position: absolute; z-index: 45; left: 50%; bottom: 18%; transform: translateX(-50%);
+  width: min(520px, calc(100% - 28px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 15px;
+  border: 1px solid rgba(85, 205, 255, .85); border-left: 4px solid #55cdff; border-radius: 8px;
+  background: rgba(6, 22, 34, .92); color: #e7f7ff;
+  box-shadow: 0 0 28px rgba(85, 205, 255, .35), 0 12px 32px rgba(0, 0, 0, .45);
+  backdrop-filter: blur(4px); pointer-events: none;
+}
+.ghost-target-banner.hidden { display: none !important; }
+.ghost-target-banner.pulse { animation: ghost-banner-pulse .5s ease-out 2; }
+.ghost-target-icon { flex: 0 0 auto; font-size: 30px; line-height: 1; animation: ghost-float 1.6s ease-in-out infinite; }
+.ghost-target-title { display: block; color: #8fe0ff; font: 800 12px 'DM Mono', monospace; letter-spacing: 1px; }
+.ghost-target-message { margin: 4px 0 0; color: #d6f2ff; font: 12px/1.45 'DM Mono', monospace; }
+@keyframes ghost-float { 50% { transform: translateY(-4px); } }
+@keyframes ghost-banner-pulse {
+  0% { transform: translateX(-50%) scale(1); }
+  40% { transform: translateX(-50%) scale(1.05); box-shadow: 0 0 46px rgba(85, 205, 255, .7); }
+  100% { transform: translateX(-50%) scale(1); }
+}
+.gun-box.ghost { border-style: dashed !important; box-shadow: 0 0 18px rgba(85, 205, 255, .55); animation: ghostPulse .8s ease-in-out infinite alternate; }
+.shoot-button.ghost-target {
+  opacity: 1; filter: none;
+  background: linear-gradient(135deg, #0e3a52, #145b7d) !important;
+  border-color: #55cdff !important; color: #e7f7ff !important;
+  box-shadow: 0 0 22px rgba(85, 205, 255, .45);
+}
+@media (max-width: 700px) {
+  .ghost-target-banner { bottom: 22%; padding: 10px 12px; gap: 9px; }
+  .ghost-target-icon { font-size: 24px; }
+  .ghost-target-title { font-size: 10px; }
+  .ghost-target-message { font-size: 10px; }
+}
+
+/* =====================================================================
+   ALARM BASE DISERANG — visual layar penuh (di atas panel Pose Heal)
+   ===================================================================== */
+.base-alarm { position: fixed; inset: 0; z-index: 10100; pointer-events: none; }
+.base-alarm.hidden { display: none !important; }
+.base-alarm-vignette {
+  position: absolute; inset: 0;
+  box-shadow: inset 0 0 0 4px rgba(255, 50, 60, .9), inset 0 0 140px 30px rgba(255, 30, 45, .55);
+  animation: base-alarm-pulse 1s ease-in-out infinite;
+}
+.base-alarm.hit .base-alarm-vignette { animation: base-alarm-flash .35s ease-out 1, base-alarm-pulse 1s ease-in-out .35s infinite; }
+.base-alarm-card {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 14px 12px 16px;
+  border: 1px solid rgba(255, 105, 105, .9); border-left: 5px solid #ff3b46; border-radius: 9px;
+  background: rgba(40, 8, 12, .97); color: #fff; pointer-events: auto;
+  box-shadow: 0 0 40px rgba(255, 40, 50, .45), 0 16px 40px rgba(0, 0, 0, .5);
+}
+.base-alarm.hit .base-alarm-card { animation: base-alarm-shake .45s cubic-bezier(.36, .07, .19, .97) 1; }
+.base-alarm-icon {
+  flex: 0 0 38px; height: 38px; display: grid; place-items: center; border-radius: 50%;
+  background: #ff3b46; color: #2a0508; font-size: 22px; font-weight: 900;
+  animation: base-alarm-blink .6s steps(2, start) infinite;
+}
+.base-alarm-body { flex: 1; min-width: 0; }
+.base-alarm-title { display: block; color: #ff8a91; font: 900 14px 'DM Mono', monospace; letter-spacing: 1.2px; }
+.base-alarm-message { margin: 4px 0 8px; color: #fde4e6; font: 12px/1.5 'DM Mono', monospace; }
+.base-alarm-hp { height: 8px; border-radius: 6px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.base-alarm-hp[hidden] { display: none; }
+.base-alarm-hp i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #fbbf24); transition: width .4s ease; }
+.base-alarm-hp.low i { background: linear-gradient(90deg, #ff3b46, #ff7a7f); }
+.base-alarm-meta { display: block; margin-top: 6px; color: #f5b5b9; font: 10px 'DM Mono', monospace; letter-spacing: .5px; }
+.base-alarm-actions { display: flex; flex-direction: column; gap: 6px; }
+.base-alarm-actions button {
+  width: 32px; height: 32px; padding: 0; display: grid; place-items: center;
+  border: 1px solid rgba(255, 255, 255, .25); border-radius: 6px; background: rgba(255, 255, 255, .06);
+  color: #fff; font-size: 16px; cursor: pointer;
+}
+.base-alarm.destroyed .base-alarm-card { border-left-color: #fff; background: rgba(20, 4, 6, .98); }
+.base-alarm.destroyed .base-alarm-vignette { box-shadow: inset 0 0 0 6px #ff1f2d, inset 0 0 220px 80px rgba(120, 0, 10, .75); }
+body.base-under-attack #baseHpHud { box-shadow: 0 0 0 2px #ff3b46, 0 0 18px rgba(255, 59, 70, .6); }
+@keyframes base-alarm-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes base-alarm-flash { 0% { opacity: 1; background: rgba(255, 30, 45, .35); } 100% { opacity: .8; background: transparent; } }
+@keyframes base-alarm-blink { to { opacity: .35; } }
+@keyframes base-alarm-shake {
+  10%, 90% { transform: translateX(calc(-50% - 2px)); }
+  20%, 80% { transform: translateX(calc(-50% + 4px)); }
+  30%, 50%, 70% { transform: translateX(calc(-50% - 7px)); }
+  40%, 60% { transform: translateX(calc(-50% + 7px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .base-alarm-vignette, .base-alarm.hit .base-alarm-vignette, .base-alarm.hit .base-alarm-card,
+  .base-alarm-icon, .ghost-target-icon, .ghost-target-banner.pulse { animation: none; }
+}
+@media (max-width: 700px) {
+  .base-alarm-card { padding: 11px 10px 10px 12px; gap: 9px; }
+  .base-alarm-icon { flex-basis: 30px; height: 30px; font-size: 17px; }
+  .base-alarm-title { font-size: 12px; }
+  .base-alarm-message { font-size: 10px; }
+}

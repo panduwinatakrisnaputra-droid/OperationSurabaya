@@ -604,16 +604,12 @@ function renderGunDetectionOverlay(detection) {
   const isTeammate = relation === 'teammate';
   const requireGun = detection?.require_gun !== false;
   const gunDetected = !requireGun || Boolean(detection?.gun_detected);
-  const isReadyToFire = Boolean(targetPlate && !isTeammate && gunDetected);
+  const plateTarget = !isTeammate ? findPlateTarget(targetPlate) : null;
+  const ghostSeconds = ghostRemainingSeconds(plateTarget);
+  const isGhostTarget = ghostSeconds > 0;
+  const isReadyToFire = Boolean(targetPlate && !isTeammate && gunDetected && !isGhostTarget);
 
-  if (targetPlate && !isTeammate && $('targetSelect')) {
-    const matchedEnemy = (latestMatchPlayers || []).find((p) =>
-      String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() &&
-      Number(p.player_number) === Number(targetPlate.nomor) &&
-      !p.is_eliminated && Number(p.current_health ?? 100) > 0
-    );
-    if (matchedEnemy) $('targetSelect').value = matchedEnemy.player_id;
-  }
+  if (plateTarget && $('targetSelect')) $('targetSelect').value = plateTarget.player_id;
 
   if (crosshairEl) crosshairEl.classList.toggle('on-target', isReadyToFire);
   const plateBox = targetPlate?.box;
@@ -624,8 +620,11 @@ function renderGunDetectionOverlay(detection) {
       boxEl.style.top = `${Math.max(0, Math.min(100, plateBox.y * 100))}%`;
       boxEl.style.width = `${Math.max(2, Math.min(100, plateBox.w * 100))}%`;
       boxEl.style.height = `${Math.max(2, Math.min(100, plateBox.h * 100))}%`;
-      boxEl.style.borderColor = isTeammate ? '#3b82f6' : gunDetected ? '#00ff88' : '#f59e0b';
-      if (labelEl) labelEl.textContent = `${targetPlate.team_code} #${targetPlate.nomor}`;
+      boxEl.style.borderColor = isTeammate ? '#3b82f6' : isGhostTarget ? '#55cdff' : gunDetected ? '#00ff88' : '#f59e0b';
+      boxEl.classList.toggle('ghost', isGhostTarget);
+      if (labelEl) labelEl.textContent = isGhostTarget
+        ? `👻 ${targetPlate.team_code} #${targetPlate.nomor} · GHOST`
+        : `${targetPlate.team_code} #${targetPlate.nomor}`;
     } else boxEl.classList.add('hidden');
   }
   const { plateBox: duplicatePlateBox } = getOrCreatePlateBox();
@@ -644,6 +643,9 @@ function renderGunDetectionOverlay(detection) {
     } else if (isTeammate) {
       statusEl.textContent = `TEMAN (${targetPlate.team_code} #${targetPlate.nomor}) · DILARANG TEMBAK`;
       statusEl.style.color = '#3b82f6';
+    } else if (isGhostTarget) {
+      statusEl.textContent = `GHOST MODE (${targetPlate.team_code} #${targetPlate.nomor}) · TIDAK BISA DITEMBAK · ${formatMmSs(ghostSeconds)}`;
+      statusEl.style.color = '#55cdff';
     } else if (!gunDetected) {
       statusEl.textContent = `PLAT (${targetPlate.team_code} #${targetPlate.nomor}) · PROP SENJATA BELUM TERDETEKSI`;
       statusEl.style.color = '#f59e0b';
@@ -654,12 +656,85 @@ function renderGunDetectionOverlay(detection) {
   }
 }
 
+// ---------- GHOST MODE TARGET (info di tampilan tembak utama) ----------
+let latestHealthFetchedAt = 0;   // Date.now() saat /health terakhir diterima
+let ghostTargetBannerTimer = null;
+
+/** Baris pemain lawan (hidup) yang cocok dengan plat terdeteksi, atau null. */
+function findPlateTarget(targetPlate) {
+  if (!targetPlate) return null;
+  return (latestMatchPlayers || []).find((p) =>
+    String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() &&
+    Number(p.player_number) === Number(targetPlate.nomor) &&
+    !p.is_eliminated && Number(p.current_health ?? 100) > 0
+  ) || null;
+}
+
+/** Sisa detik Ghost Mode pemain (0 = tidak kebal). Memakai hitungan server bila ada. */
+function ghostRemainingSeconds(row) {
+  if (!row || row.is_eliminated) return 0;
+  if (row.ghost_mode_remaining_seconds !== undefined && row.ghost_mode_remaining_seconds !== null) {
+    const elapsed = latestHealthFetchedAt ? (Date.now() - latestHealthFetchedAt) / 1000 : 0;
+    return Math.max(0, Math.ceil(Number(row.ghost_mode_remaining_seconds) - elapsed));
+  }
+  if (!row.ghost_mode_until) return 0;
+  const until = new Date(row.ghost_mode_until).getTime();
+  return Number.isNaN(until) ? 0 : Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+const formatMmSs = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
+function getGhostTargetBanner() {
+  let el = $('ghostTargetBanner');
+  if (el) return el;
+  const stage = document.querySelector('#gameplayPanel .camera-stage');
+  if (!stage) return null;
+  el = document.createElement('div');
+  el.id = 'ghostTargetBanner';
+  el.className = 'ghost-target-banner hidden';
+  el.setAttribute('role', 'alert');
+  el.setAttribute('aria-live', 'assertive');
+  el.innerHTML = '<span class="ghost-target-icon" aria-hidden="true">👻</span>' +
+    '<div><strong class="ghost-target-title">PLAYER INI SEDANG GHOST MODE</strong>' +
+    '<p class="ghost-target-message"></p></div>';
+  stage.appendChild(el);
+  return el;
+}
+
+/** Tampilkan / sembunyikan info "target sedang Ghost Mode" di atas kamera tembak. */
+function renderGhostTargetBanner(row, { pulse = false, message = null } = {}) {
+  const el = getGhostTargetBanner();
+  if (!el) return;
+  const remaining = ghostRemainingSeconds(row);
+  if (!row || (remaining <= 0 && !message)) {
+    if (!ghostTargetBannerTimer) el.classList.add('hidden');
+    return;
+  }
+  const who = `${row.full_name || row.username || 'Pemain'} (${row.team_code} #${row.player_number ?? '-'})`;
+  el.querySelector('.ghost-target-message').textContent = message
+    || `${who} sedang melakukan Ghost Mode, kamu tidak bisa menembaknya.` + (remaining > 0 ? ` Kebal ${formatMmSs(remaining)} lagi.` : '');
+  el.classList.remove('hidden');
+  if (pulse) {
+    el.classList.remove('pulse');
+    void el.offsetWidth;
+    el.classList.add('pulse');
+    // pesan dari klik tembak tetap terlihat minimal 2,5 dtk
+    if (ghostTargetBannerTimer) clearTimeout(ghostTargetBannerTimer);
+    ghostTargetBannerTimer = setTimeout(() => {
+      ghostTargetBannerTimer = null;
+      const current = findPlateTarget(latestGunDetection.plat?.target_plate);
+      if (!current || ghostRemainingSeconds(current) <= 0) el.classList.add('hidden');
+    }, 2500);
+  }
+}
+
 function updateShootButtonReadiness() {
   const button = $('shootBtn');
   if (!button) return;
   if (playerEliminated || match?.status === 'completed') {
     button.disabled = true;
-    button.classList.remove('ready-to-fire');
+    button.classList.remove('ready-to-fire', 'ghost-target');
+    renderGhostTargetBanner(null);
     return;
   }
   if (shootCooldown) return;
@@ -669,12 +744,16 @@ function updateShootButtonReadiness() {
   const isTeammate = latestGunDetection.relation === 'teammate';
   const requireGun = latestGunDetection.require_gun !== false;
   const gunOk = !requireGun || Boolean(latestGunDetection.gun_detected);
-  const detectedTarget = targetPlate ? (latestMatchPlayers || []).find((p) => String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() && Number(p.player_number) === Number(targetPlate.nomor) && !p.is_eliminated && Number(p.current_health ?? 100) > 0) : null;
+  const detectedTarget = findPlateTarget(targetPlate);
   const hasTarget = Boolean(selectedTargetId && detectedTarget && String(detectedTarget.player_id) === String(selectedTargetId));
-  const canFire = Boolean(cameraStream && hasTarget && isFresh && targetPlate && !isTeammate && gunOk);
-  button.disabled = !canFire;
+  const ghostTarget = Boolean(cameraStream && isFresh && hasTarget && !isTeammate && ghostRemainingSeconds(detectedTarget) > 0);
+  const canFire = Boolean(cameraStream && hasTarget && isFresh && targetPlate && !isTeammate && gunOk && !ghostTarget);
+  // Target Ghost Mode: tombol tetap bisa ditekan, tetapi hanya menampilkan info (tidak mengirim tembakan)
+  button.disabled = !canFire && !ghostTarget;
   button.classList.toggle('ready-to-fire', canFire);
-  button.classList.toggle('no-target', !canFire);
+  button.classList.toggle('ghost-target', ghostTarget);
+  button.classList.toggle('no-target', !canFire && !ghostTarget);
+  renderGhostTargetBanner(ghostTarget ? detectedTarget : null);
   const label = button.querySelector('.shoot-label');
   if (label && !label.textContent.startsWith('SHOT')) {
     label.textContent = !cameraStream
@@ -685,34 +764,11 @@ function updateShootButtonReadiness() {
           ? 'TEAMMATE'
           : !targetPlate || !hasTarget
             ? 'NO PLATE'
-            : !gunOk
-              ? 'NO GUN'
-              : 'FIRE';
-  }
-}
-
-function updateShootButtonReadiness() {
-  const button = $('shootBtn');
-  if (!button) return;
-  if (playerEliminated || match?.status === 'completed') {
-    button.disabled = true;
-    button.classList.remove('ready-to-fire');
-    return;
-  }
-  if (shootCooldown) return;
-  const selectedTargetId = $('targetSelect')?.value || '';
-  const isFresh = (Date.now() - latestGunDetection.updatedAt) < 4000;
-  const targetPlate = latestGunDetection.plat?.target_plate || null;
-  const isTeammate = latestGunDetection.relation === 'teammate';
-  const detectedTarget = targetPlate ? (latestMatchPlayers || []).find((p) => String(p.team_code || '').toUpperCase() === String(targetPlate.team_code || '').toUpperCase() && Number(p.player_number) === Number(targetPlate.nomor) && !p.is_eliminated && Number(p.current_health ?? 100) > 0) : null;
-  const hasTarget = Boolean(selectedTargetId && detectedTarget && String(detectedTarget.player_id) === String(selectedTargetId));
-  const canFire = Boolean(cameraStream && hasTarget && isFresh && targetPlate && !isTeammate);
-  button.disabled = !canFire;
-  button.classList.toggle('ready-to-fire', canFire);
-  button.classList.toggle('no-target', !canFire);
-  const label = button.querySelector('.shoot-label');
-  if (label && !label.textContent.startsWith('SHOT')) {
-    label.textContent = !cameraStream ? 'NO CAM' : !isFresh ? 'SCANNING' : isTeammate ? 'TEAMMATE' : !targetPlate || !hasTarget ? 'NO PLATE' : 'FIRE';
+            : ghostTarget
+              ? 'GHOST'
+              : !gunOk
+                ? 'NO GUN'
+                : 'FIRE';
   }
 }
 
@@ -1473,6 +1529,153 @@ function renderGhostMode(until) {
   ghostModeTickHandle = setInterval(tick, 1000);
 }
 
+// ---------- ALARM BASE DISERANG (visual + audio) ----------
+// Tampil di atas semua panel (termasuk Pose Heal) karena pemain yang sedang heal berada di base.
+const BASE_ALARM_MUTE_KEY = 'ops_base_alarm_muted';
+const BASE_ALARM_SOUND_GAP_MS = 2200;   // sirene tidak diulang lebih rapat dari ini
+const BASE_ALARM_VISIBLE_MS = 7000;     // lama alarm terlihat setelah serangan terakhir
+let baseAlarmAudioCtx = null;
+let baseAlarmLastSoundAt = 0;
+let baseAlarmLastTriggerAt = 0;
+let baseAlarmHideTimer = null;
+let baseAlarmHits = 0;
+let baseAlarmMuted = false;
+try { baseAlarmMuted = localStorage.getItem(BASE_ALARM_MUTE_KEY) === '1'; } catch (_) {}
+
+function getBaseAlarmAudio() {
+  try {
+    baseAlarmAudioCtx = baseAlarmAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    return baseAlarmAudioCtx;
+  } catch (_) { return null; }
+}
+// Browser hanya mengizinkan audio setelah interaksi: siapkan AudioContext pada sentuhan pertama.
+document.addEventListener('pointerdown', () => {
+  const ctx = getBaseAlarmAudio();
+  if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+}, { passive: true });
+
+function playBaseAlarmSound(destroyed = false) {
+  if (baseAlarmMuted) return;
+  const now = Date.now();
+  if (!destroyed && now - baseAlarmLastSoundAt < BASE_ALARM_SOUND_GAP_MS) return;
+  baseAlarmLastSoundAt = now;
+  const ctx = getBaseAlarmAudio();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  const t0 = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.value = 0.18;
+  master.connect(ctx.destination);
+  if (destroyed) {
+    // nada turun panjang: base hancur
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(880, t0);
+    osc.frequency.exponentialRampToValueAtTime(110, t0 + 1.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(1, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.7);
+    osc.connect(g).connect(master);
+    osc.start(t0); osc.stop(t0 + 1.75);
+    return;
+  }
+  // sirene dua nada (3 siklus ±1,4 dtk)
+  for (let i = 0; i < 6; i++) {
+    const start = t0 + i * 0.23;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(i % 2 ? 660 : 990, start);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(1, start + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.21);
+    osc.connect(g).connect(master);
+    osc.start(start); osc.stop(start + 0.22);
+  }
+}
+
+function getBaseAlarmOverlay() {
+  let el = $('baseAlarm');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'baseAlarm';
+  el.className = 'base-alarm hidden';
+  el.innerHTML = `
+    <div class="base-alarm-vignette" aria-hidden="true"></div>
+    <div class="base-alarm-card" role="alert" aria-live="assertive">
+      <span class="base-alarm-icon" aria-hidden="true">⚠</span>
+      <div class="base-alarm-body">
+        <strong class="base-alarm-title">BASE DISERANG!</strong>
+        <p class="base-alarm-message"></p>
+        <div class="base-alarm-hp"><i></i></div>
+        <small class="base-alarm-meta"></small>
+      </div>
+      <div class="base-alarm-actions">
+        <button type="button" class="base-alarm-mute" aria-label="Bisukan alarm"></button>
+        <button type="button" class="base-alarm-close" aria-label="Tutup alarm">×</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  const syncMute = () => {
+    const btn = el.querySelector('.base-alarm-mute');
+    btn.textContent = baseAlarmMuted ? '🔇' : '🔊';
+    btn.title = baseAlarmMuted ? 'Suara alarm mati (klik untuk menyalakan)' : 'Bisukan suara alarm';
+  };
+  el.querySelector('.base-alarm-mute').addEventListener('click', () => {
+    baseAlarmMuted = !baseAlarmMuted;
+    try { localStorage.setItem(BASE_ALARM_MUTE_KEY, baseAlarmMuted ? '1' : '0'); } catch (_) {}
+    syncMute();
+  });
+  el.querySelector('.base-alarm-close').addEventListener('click', hideBaseAlarm);
+  syncMute();
+  return el;
+}
+
+function hideBaseAlarm() {
+  const el = $('baseAlarm');
+  if (el) el.classList.add('hidden');
+  document.body.classList.remove('base-under-attack');
+  if (baseAlarmHideTimer) clearTimeout(baseAlarmHideTimer);
+  baseAlarmHideTimer = null;
+  baseAlarmHits = 0;
+}
+
+/** Alarm base tim sendiri: kedip merah layar penuh + kartu info + sirene + getar. */
+function triggerBaseAlarm({ attacker = 'LAWAN', damage = null, hp = null, max = 300, destroyed = false } = {}) {
+  const el = getBaseAlarmOverlay();
+  const own = myTeamCode() || 'KAMU';
+  const now = Date.now();
+  baseAlarmHits = now - baseAlarmLastTriggerAt < BASE_ALARM_VISIBLE_MS ? baseAlarmHits + 1 : 1;
+  baseAlarmLastTriggerAt = now;
+
+  el.classList.toggle('destroyed', destroyed);
+  el.querySelector('.base-alarm-title').textContent = destroyed ? `BASE ${own} HANCUR!` : `BASE ${own} DISERANG!`;
+  el.querySelector('.base-alarm-message').textContent = destroyed
+    ? `Base dihancurkan Tim ${attacker}. Tim kamu kalah.`
+    : `Tim ${attacker} menembak base kalian${damage ? ` (-${damage} HP)` : ''}. Segera kembali dan pertahankan base!`;
+  const percent = hp !== null && hp !== undefined ? Math.max(0, Math.min(100, (Number(hp) / (Number(max) || 300)) * 100)) : null;
+  const bar = el.querySelector('.base-alarm-hp');
+  bar.hidden = percent === null;
+  if (percent !== null) {
+    bar.querySelector('i').style.width = `${percent}%`;
+    bar.classList.toggle('low', percent <= 30);
+  }
+  el.querySelector('.base-alarm-meta').textContent = [
+    hp !== null && hp !== undefined ? `HP BASE ${Math.max(0, Number(hp))} / ${Number(max) || 300}` : '',
+    baseAlarmHits > 1 ? `${baseAlarmHits}× serangan beruntun` : ''
+  ].filter(Boolean).join(' · ');
+
+  el.classList.remove('hidden', 'hit');
+  void el.offsetWidth;   // ulang animasi kedip
+  el.classList.add('hit');
+  document.body.classList.add('base-under-attack');
+  playBaseAlarmSound(destroyed);
+  navigator.vibrate?.(destroyed ? [400, 120, 400, 120, 600] : [200, 80, 200]);
+
+  if (baseAlarmHideTimer) clearTimeout(baseAlarmHideTimer);
+  baseAlarmHideTimer = setTimeout(hideBaseAlarm, destroyed ? BASE_ALARM_VISIBLE_MS * 2 : BASE_ALARM_VISIBLE_MS);
+}
+
 // ---------- BASE HP di HUD (base tim sendiri) ----------
 let lastOwnBaseHp = null;
 let lastOwnBaseMatchId = null;
@@ -1514,7 +1717,13 @@ function renderBaseHud() {
   fill.classList.toggle('low', percent <= 30);
 
   // kedip saat HP base turun (hanya untuk match yang sama)
-  if (lastOwnBaseMatchId === match?.id && lastOwnBaseHp !== null && hp < lastOwnBaseHp) flashBaseHud();
+  if (lastOwnBaseMatchId === match?.id && lastOwnBaseHp !== null && hp < lastOwnBaseHp) {
+    flashBaseHud();
+    // Cadangan bila event base_damage terlewat: alarm tetap berbunyi dari penurunan HP
+    if (Date.now() - baseAlarmLastTriggerAt > 3000) {
+      triggerBaseAlarm({ attacker: 'LAWAN', damage: lastOwnBaseHp - hp, hp, max, destroyed });
+    }
+  }
   lastOwnBaseMatchId = match?.id || null;
   lastOwnBaseHp = hp;
 }
@@ -1529,6 +1738,7 @@ async function refreshGameplayHealth() {
     ]);
 
     latestMatchPlayers = result.players || [];
+    latestHealthFetchedAt = Date.now();
     latestMatchBases = result.bases || [];
     renderBaseHud();
 
@@ -2352,8 +2562,8 @@ async function scanGhostQrImage(file) {
 // SCAN BASE: POSE DETECTION FOR HEAL (base sendiri) + TEMBAK BASE (base lawan)
 // Digabung dari proyek "simulasi ai". Satu QR per base: OPS-HEALING:BASE-<TIM>
 // (OPS-BASE-ATTACK:BASE-<TIM> dari simulasi juga diterima).
-//   • Base tim sendiri → panel Pose Heal (pose-heal/poseHeal.js): 10 gerakan, tiap gerakan
-//     yang lulus dinilai 10 dtk = +10 HP lewat POST /heal (pose_move), sekali per gerakan.
+//   • Base tim sendiri → panel Pose Heal (pose-heal/poseHeal.js): server mengacak 2 gerakan;
+//     tiap gerakan: animasi → bersiap 5 dtk → 6 dtk benar dalam 10 dtk = +5 HP (POST /heal).
 //   • Base lawan       → mode tembak base: kamera tetap menyala, tombol TEMBAK BASE aktif
 //     selama QR base terlihat; damage = level senjata (POST /base/attack).
 // ==========================================
@@ -2376,7 +2586,6 @@ let baseAttackBusy = false;
 let baseAttackTickHandle = null;
 
 let poseHealCtrl = null;
-let poseHealUsedMoves = [];
 
 function setHealingStatus(message, isError = false) {
   const el = $('healingQrStatus');
@@ -2433,6 +2642,12 @@ async function processHealingQrPayload(payload, fromCamera = false) {
     const myTeam = myTeamCode();
     if (!myTeam) throw new Error('Tim kamu belum terbaca. Tunggu sebentar lalu scan lagi.');
     if (base.team === myTeam) {
+      const stop = cekPoseHealAktif();
+      if (stop) throw new Error(`${stop}. Pose Heal tidak tersedia.`);
+      const me = myHealthRow();
+      if (me && Number(me.current_health) >= Number(me.max_health || 100)) {
+        throw new Error('HP kamu sudah penuh. Pose Heal belum diperlukan.');
+      }
       await openPoseHeal(base.payload);
     } else {
       if (!fromCamera) throw new Error('Mode tembak base butuh kamera langsung, tidak bisa dari gambar galeri.');
@@ -2563,7 +2778,9 @@ async function fireAtBase() {
 
 $('baseAttackBtn')?.addEventListener('click', fireAtBase);
 
-// ---------- Pose Detection for Heal ----------
+// ---------- Pose Detection for Heal (gerakan acak) ----------
+// Scan QR base sendiri → POST /pose-heal/session: server mengacak 2 gerakan.
+// Tiap gerakan yang lulus (6 dtk benar dalam 10 dtk) → POST /heal (pose_session_id + pose_move) = +5 HP.
 
 function getPoseHealPlayer() {
   const me = myHealthRow();
@@ -2572,7 +2789,7 @@ function getPoseHealPlayer() {
     label: me?.player_number != null ? `#${me.player_number}` : (player?.username || ''),
     team: me?.team_code || myTeamCode(),
     hp: me ? Number(me.current_health) : 0,
-    poseHealUsed: poseHealUsedMoves,
+    maxHp: me ? Number(me.max_health || 100) : 100,
   };
 }
 
@@ -2585,20 +2802,29 @@ function cekPoseHealAktif() {
 }
 
 async function poseHealAksi(event) {
-  if (event.type === 'poseHealMulai') {
+  if (event.type === 'poseHealSesi') {
     const stop = cekPoseHealAktif();
     if (stop) return { ok: false, alasan: stop };
-    if (poseHealUsedMoves.includes(event.gerakan)) return { ok: false, alasan: 'Gerakan ini sudah dipakai pada pertandingan ini' };
-    const me = myHealthRow();
-    if (me && Number(me.current_health) >= Number(me.max_health || 100)) {
-      return { ok: false, alasan: 'HP sudah penuh. Heal belum diperlukan.' };
+    try {
+      const result = await api(`/api/matches/${match.id}/pose-heal/session`, {
+        method: 'POST',
+        body: JSON.stringify({ player_id: player.id, qr_payload: healingStationPayload })
+      });
+      const me = myHealthRow();
+      if (me && result.current_health != null) me.current_health = result.current_health;
+      return {
+        ok: true,
+        alasan: '',
+        sessionId: result.session_id,
+        moves: result.moves || [],
+        healPerMove: result.heal_per_move,
+      };
+    } catch (e) {
+      return { ok: false, alasan: e.message || 'Gerakan tidak dapat diacak.' };
     }
-    return { ok: true, alasan: '' };
   }
   if (event.type === 'poseHealSelesai') {
-    if (!event.berhasil) {
-      return { ok: false, alasan: 'Gerakan gagal. HP tidak bertambah, gerakan masih bisa dicoba lagi.' };
-    }
+    if (!event.berhasil) return { ok: false, alasan: 'Gerakan gagal. HP tidak bertambah.' };
     try {
       const result = await api(`/api/matches/${match.id}/heal`, {
         method: 'POST',
@@ -2606,22 +2832,20 @@ async function poseHealAksi(event) {
           player_id: player.id,
           qr_payload: healingStationPayload,
           pose_verified: true,
-          pose_move: event.gerakan
+          pose_move: event.gerakan,
+          pose_session_id: event.sessionId
         })
       });
-      if (!poseHealUsedMoves.includes(event.gerakan)) poseHealUsedMoves = [...poseHealUsedMoves, event.gerakan];
       const me = myHealthRow();
       if (me) me.current_health = result.current_health;
       refreshGameplayHealth();
+      appendGameplayEvent(`POSE HEAL · +${result.healed_amount} HP (${result.current_health}/${result.max_health})`, 'special');
       return {
         ok: true,
         healed: result.healed_amount,
         alasan: `${result.message || 'Healing berhasil'} HP ${result.current_health}/${result.max_health}.`
       };
     } catch (e) {
-      if (/sudah pernah dipakai/i.test(e.message || '') && !poseHealUsedMoves.includes(event.gerakan)) {
-        poseHealUsedMoves = [...poseHealUsedMoves, event.gerakan];
-      }
       return { ok: false, alasan: e.message || 'Hasil heal gagal disimpan.' };
     }
   }
@@ -2638,13 +2862,6 @@ async function openPoseHeal(stationPayload) {
   $('healingQrModal')?.classList.add('hidden');
   healingStationPayload = stationPayload;
   try {
-    try {
-      const status = await api(`/api/matches/${match.id}/pose-heal/${player.id}`);
-      poseHealUsedMoves = status.used_moves || [];
-    } catch (e) {
-      console.warn('Status Pose Heal tidak terbaca:', e);
-      poseHealUsedMoves = [];
-    }
     if (!poseHealCtrl) {
       const mod = await import('./pose-heal/poseHeal.js');
       poseHealCtrl = mod.buatPoseHeal({
@@ -2681,6 +2898,13 @@ async function sendShootEvent() {
     if ($('gunStatus')) { $('gunStatus').textContent = 'DILARANG MENEMBAK REKAN SATU TIM'; $('gunStatus').style.color = '#ff858a'; }
     return;
   }
+  if (ghostRemainingSeconds(detectedTarget) > 0) {
+    // Target kebal: jangan kirim tembakan, cukup beri tahu penembak
+    renderGhostTargetBanner(detectedTarget, { pulse: true });
+    navigator.vibrate?.([40, 40, 40]);
+    if ($('gunStatus')) { $('gunStatus').textContent = 'PLAYER INI SEDANG GHOST MODE · TIDAK BISA DITEMBAK'; $('gunStatus').style.color = '#55cdff'; }
+    return;
+  }
   shootCooldown = true;
   button.disabled = true;
   const shootLabel = button.querySelector('.shoot-label');
@@ -2697,6 +2921,16 @@ async function sendShootEvent() {
       })
     });
     if (shootLabel) shootLabel.textContent = result.blocked_by_ghost_mode ? 'GHOST BLOCKED' : `SHOT · -${result.damage_applied ?? result.weapon_damage ?? 10} HP`;
+    if (result.blocked_by_ghost_mode) {
+      // Ghost Mode baru aktif sebelum data /health terbaru diterima
+      const row = latestMatchPlayers.find((p) => String(p.player_id) === String(result.target_player_id)) || detectedTarget;
+      if (row && result.ghost_mode_remaining_seconds) {
+        // disimpan relatif terhadap waktu /health terakhir (lihat ghostRemainingSeconds)
+        const sinceFetch = latestHealthFetchedAt ? (Date.now() - latestHealthFetchedAt) / 1000 : 0;
+        row.ghost_mode_remaining_seconds = Number(result.ghost_mode_remaining_seconds) + sinceFetch;
+      }
+      renderGhostTargetBanner(row, { pulse: true, message: result.message });
+    }
     await refreshGameplayHealth();
   } catch (error) {
     console.error('Shoot gagal:', error);
@@ -2801,6 +3035,14 @@ async function pollBaseShutdownNotifications() {
         const defender = String(data.defender_team_code || '').toUpperCase();
         const attacker = String(data.attacker_team_code || 'LAWAN').toUpperCase();
         if (defender === ownTeam) {
+          const isDestroyed = event.event_type === 'base_destroyed';
+          triggerBaseAlarm({
+            attacker,
+            damage: data.damage || null,
+            hp: isDestroyed ? 0 : data.base_health,
+            max: data.base_max_health || 300,
+            destroyed: isDestroyed
+          });
           // perbarui bar Base HP langsung dari event (tanpa menunggu polling /health berikutnya)
           const newHp = event.event_type === 'base_destroyed' ? 0 : data.base_health;
           if (newHp !== undefined && newHp !== null) {
@@ -2813,10 +3055,6 @@ async function pollBaseShutdownNotifications() {
             }
             renderBaseHud();
           }
-          navigator.vibrate?.([200, 80, 200]);
-          showBaseDefenseNotification(attacker, event.event_type === 'base_destroyed'
-            ? { title: 'BASE HANCUR!', message: `Base ${ownTeam} dihancurkan Tim ${attacker}. Tim kamu kalah.` }
-            : { title: 'BASE DISERANG!', message: `Tim ${attacker} menembak base ${ownTeam}${data.damage ? ` (-${data.damage} HP)` : ''}. Sisa HP base: ${data.base_health ?? '-'} / ${data.base_max_health ?? 300}.` });
         }
         if (event.event_type === 'base_destroyed' && data.winner_team_code) {
           if ($('gameplayStatus')) $('gameplayStatus').textContent = `${data.winner_team_code} WIN`;
@@ -2860,6 +3098,7 @@ function stopBaseShutdownNotificationPolling() {
   baseShutdownEventPollHandle = null;
   if (baseDefenseNotificationTimer) clearTimeout(baseDefenseNotificationTimer);
   baseDefenseNotificationTimer = null;
+  hideBaseAlarm();
 }
 
 function setBaseShutdownStatus(message, isError = false) {

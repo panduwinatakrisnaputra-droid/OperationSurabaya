@@ -961,3 +961,47 @@ footer {
 .team-base-hp.is-destroyed .team-base-info strong { color: var(--red); }
 .team-base-hp.is-destroyed .team-base-fill { background: #3a4654; }
 @keyframes team-base-pulse { 50% { opacity: .45; } }
+
+/* ==============================
+   GHOST MODE WATCH (admin)
+   ============================== */
+.ghost-watch {
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 1px solid rgba(85, 205, 255, .55);
+    border-left: 4px solid #55cdff;
+    background: linear-gradient(90deg, rgba(85, 205, 255, .1), rgba(13, 21, 30, .9) 55%);
+    box-shadow: 0 0 22px rgba(85, 205, 255, .12);
+}
+.ghost-watch.hidden { display: none !important; }
+.ghost-watch-head { display: flex; align-items: center; gap: 12px; }
+.ghost-watch-head small { color: #8fe0ff; font: 9px 'DM Mono', monospace; letter-spacing: 1.5px; }
+.ghost-watch-head h2 { margin: 2px 0 0; font-size: 15px; letter-spacing: 1px; color: #e7f7ff; }
+.ghost-watch-icon { font-size: 26px; animation: ghost-watch-float 1.6s ease-in-out infinite; }
+.ghost-watch-count {
+    margin-left: auto; padding: 4px 10px; border: 1px solid #55cdff; color: #55cdff;
+    font: 700 10px 'DM Mono', monospace; letter-spacing: 1px;
+}
+.ghost-watch-list {
+    display: grid; gap: 8px; margin-top: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.ghost-watch-item {
+    position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center;
+    padding: 9px 11px; background: #0b141d; border: 1px solid rgba(85, 205, 255, .35);
+    border-left: 3px solid var(--team-color, #94A3B8);
+}
+.ghost-watch-item.is-new { animation: ghost-watch-new 1.2s ease-out 2; }
+.ghost-watch-who { min-width: 0; }
+.ghost-watch-who strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ghost-watch-who small { display: block; margin-top: 3px; color: var(--muted); font: 9px 'DM Mono', monospace; }
+.ghost-watch-timer { color: #55cdff; font: 800 16px 'DM Mono', monospace; font-variant-numeric: tabular-nums; }
+.ghost-watch-bar { grid-column: 1 / -1; height: 4px; background: #1d2a36; overflow: hidden; }
+.ghost-watch-bar i { display: block; height: 100%; background: #55cdff; transition: width 1s linear; }
+.player-card-ghost {
+    box-shadow: 0 0 0 1px rgba(85, 205, 255, .65), 0 0 16px rgba(85, 205, 255, .25);
+    background: linear-gradient(135deg, rgba(85, 205, 255, .1), #0d151e 60%) !important;
+}
+@keyframes ghost-watch-float { 50% { transform: translateY(-3px); } }
+@keyframes ghost-watch-new { 0% { box-shadow: 0 0 0 0 rgba(85, 205, 255, .8); } 100% { box-shadow: 0 0 0 10px rgba(85, 205, 255, 0); } }
+@media (prefers-reduced-motion: reduce) { .ghost-watch-icon, .ghost-watch-item.is-new { animation: none; } }

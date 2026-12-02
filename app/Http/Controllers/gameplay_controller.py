@@ -1,6 +1,8 @@
 import asyncio
 import time
 import math
+import random
+import uuid
 from fastapi import HTTPException
 from app.Models.match import PlayerMovementRequest
 from datetime import datetime, timezone, timedelta
@@ -16,6 +18,7 @@ from app.Models.match import (
     WeaponLevelUpdate,
     WeaponUpgradeScanRequest,
     BaseAttackRequest,
+    PoseHealSessionRequest,
 )
 
 WEAPON_DAMAGE_BY_LEVEL = {1: 10, 2: 15, 3: 20, 4: 25}
@@ -28,7 +31,7 @@ _last_shot_at = {}  # (match_id, player_id) -> monotonic time tembakan terakhir
 # ==========================================
 # Satu QR per base (OPS-HEALING:BASE-<TIM>, juga menerima OPS-BASE-ATTACK:BASE-<TIM> dan
 # QR Base Shutdown lama OPS-BASE-SHUTDOWN:BASE-<TIM>, agar QR yang sudah dicetak tetap terpakai):
-#   • dipindai pemilik base → Pose Detection for Heal (10 gerakan, +10 HP, tiap gerakan sekali)
+#   • dipindai pemilik base → Pose Detection for Heal (2 gerakan acak per sesi, +5 HP per gerakan)
 #   • dipindai tim lawan    → tembak base, damage = level senjata (WEAPON_DAMAGE_BY_LEVEL)
 # Base HP 0 → tim pemilik kalah (semua pemainnya tereliminasi); tim terakhir yang base-nya
 # masih berdiri memenangkan pertandingan.
@@ -46,12 +49,27 @@ BASE_SHUTDOWN_DISABLED_MSG = (
 )
 TEAM_CODES = ("RED", "BLUE", "GREEN", "YELLOW")
 
-POSE_HEAL_AMOUNT = 10
+# POSE HEAL (konsep acak): scan QR base sendiri → server mengacak 2 gerakan → tiap gerakan:
+# animasi tutorial, bersiap 5 dtk, dinilai: butuh 6 dtk gerakan benar dalam jendela 10 dtk.
+# Tiap gerakan lulus = +5 HP, jadi satu sesi (2 gerakan) maksimal +10 HP.
+POSE_HEAL_AMOUNT = 5                 # HP per gerakan yang lulus
+POSE_HEAL_MOVES_PER_SESSION = 2      # gerakan acak per sesi
+POSE_HEAL_PREPARE_SECONDS = 5        # hitung mundur persiapan
+POSE_HEAL_WINDOW_SECONDS = 10        # jendela penilaian per gerakan
+POSE_HEAL_REQUIRED_SECONDS = 6       # total gerakan benar yang dibutuhkan dalam jendela
+# Batas bawah jeda (dtk) antara awal sesi / gerakan sebelumnya dan klaim HP berikutnya.
+# Bersiap 5 + benar 6 = 11 dtk; diberi toleransi 1 dtk untuk selisih jam & jaringan.
+POSE_HEAL_MIN_MOVE_SECONDS = POSE_HEAL_PREPARE_SECONDS + POSE_HEAL_REQUIRED_SECONDS - 1
+POSE_HEAL_SESSION_TTL_SECONDS = 240  # sesi kedaluwarsa bila tidak diselesaikan
 # = URUTAN di proyek_militer_pose/web/aturan.js (nama kelas model KNN)
 POSE_HEAL_MOVES = (
     "jumping_jack", "squat_to_punch", "torso_twist", "chest_expansions", "dance_brazil",
     "high_knees", "knee_to_elbow_jump", "skater_jump", "squat_jump", "side_jump",
 )
+# (match_id, player_id) -> {"id", "moves", "credited", "started_at", "last_mark", "expires_at"}
+# Disimpan di memori proses (sama seperti _last_shot_at); cukup karena backend berjalan 1 proses.
+_pose_heal_sessions = {}
+_pose_heal_last_moves = {}  # (match_id, player_id) -> gerakan sesi sebelumnya (agar acakan bervariasi)
 
 # Rover = treasure kebal dengan aturan Ghost Mode (station di tabel ghost_mode_stations),
 # tetapi tiap station Rover hanya bisa dipakai SEKALI per pertandingan oleh siapa pun.
@@ -88,17 +106,6 @@ def _get_match_base(match_id: str, team_id):
         print("BASE HEALTH READ ERROR:", repr(error))
         raise HTTPException(status_code=500, detail=f"Kolom match_teams.base_health belum ada. {MIGRATION_HINT}")
     return rows[0] if rows else None
-
-
-def _get_pose_moves_used(match_id: str, player_id: str):
-    try:
-        rows = (supabase.table("pose_heal_moves")
-            .select("move_code")
-            .eq("match_id", match_id).eq("player_id", player_id).execute().data or [])
-    except Exception as error:
-        print("POSE HEAL MOVES READ ERROR:", repr(error))
-        raise HTTPException(status_code=500, detail=f"Tabel pose_heal_moves belum ada. {MIGRATION_HINT}")
-    return [row["move_code"] for row in rows]
 
 
 def _complete_match_if_one_team_alive(match_id: str):
@@ -429,6 +436,8 @@ def get_match_health(match_id: str):
 
         # 4. Gabungkan data pemain dan Health Point
         result = []
+        now_utc = datetime.now(timezone.utc)
+        now_mono = time.monotonic()
 
         for member in members:
             player = player_map.get(member["player_id"])
@@ -436,6 +445,20 @@ def get_match_health(match_id: str):
 
             if not player or not team:
                 continue
+
+            # Status Ghost Mode dihitung di server agar tidak bergantung jam perangkat
+            ghost_remaining = 0
+            ghost_until = member.get("ghost_mode_until")
+            if ghost_until and not member.get("is_eliminated"):
+                try:
+                    expiry = datetime.fromisoformat(str(ghost_until).replace("Z", "+00:00"))
+                    if expiry.tzinfo is None:
+                        expiry = expiry.replace(tzinfo=timezone.utc)
+                    ghost_remaining = max(0, int(math.ceil((expiry - now_utc).total_seconds())))
+                except ValueError:
+                    ghost_remaining = 0
+            pose_session = _pose_heal_sessions.get((match_id, member["player_id"]))
+            pose_healing = bool(pose_session and pose_session["expires_at"] > now_mono)
 
             result.append({
                 "player_id": player["id"],
@@ -450,6 +473,9 @@ def get_match_health(match_id: str):
                 "is_eliminated": member.get("is_eliminated"),
                 "weapon_level": member.get("weapon_level", 1),
                 "ghost_mode_until": member.get("ghost_mode_until"),
+                "ghost_mode_active": ghost_remaining > 0,
+                "ghost_mode_remaining_seconds": ghost_remaining,
+                "is_pose_healing": pose_healing,
                 "player_status": member.get("player_status")
             })
 
@@ -476,7 +502,8 @@ def get_match_health(match_id: str):
             "match_id": match_id,
             "total_players": len(result),
             "players": result,
-            "bases": bases
+            "bases": bases,
+            "server_time": now_utc.isoformat()
         }
 
     except Exception as error:
@@ -663,29 +690,12 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
         if member.get("is_healing"):
             raise HTTPException(status_code=409, detail="Pemain sedang melakukan healing")
 
-        # JIKA MEMAKAI QR BASE → POSE DETECTION FOR HEAL
-        # Satu panggilan = satu gerakan yang sudah lulus dinilai di Player Portal (10 dtk).
-        # +POSE_HEAL_AMOUNT HP (maks max_health), tiap gerakan hanya sekali per pemain per match.
+        # JIKA MEMAKAI QR BASE → POSE DETECTION FOR HEAL (sesi acak)
+        # Satu panggilan = satu gerakan dari sesi acak yang sudah lulus dinilai di Player Portal
+        # (6 dtk benar dalam 10 dtk). +POSE_HEAL_AMOUNT HP (maks max_health); tiap gerakan
+        # dalam satu sesi hanya bisa diklaim sekali.
         if data.qr_payload:
-            station_code, base_team = _parse_base_qr(data.qr_payload)
-
-            station_response = (
-                supabase.table("healing_stations")
-                .select("station_code, station_name, team_code, heal_amount, is_active")
-                .eq("station_code", station_code)
-                .limit(1)
-                .execute()
-            )
-            if not station_response.data or not station_response.data[0].get("is_active"):
-                raise HTTPException(status_code=404, detail="Healing Station tidak ditemukan atau nonaktif")
-            station = station_response.data[0]
-
-            if player_team != str(station.get("team_code", "")).upper() or player_team != base_team:
-                raise HTTPException(status_code=403, detail="Healing hanya dapat dilakukan di base tim sendiri")
-
-            base = _get_match_base(match_id, member.get("team_id"))
-            if base and base.get("base_health") is not None and base["base_health"] <= 0:
-                raise HTTPException(status_code=400, detail="Base tim kamu sudah hancur, Pose Heal tidak tersedia")
+            station_code = _check_pose_heal_base(match_id, member, player_team, data.qr_payload)
 
             if not data.pose_verified:
                 raise HTTPException(status_code=400, detail="Pose healing belum berhasil divalidasi")
@@ -693,22 +703,28 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
             move = (data.pose_move or "").strip().lower()
             if move not in POSE_HEAL_MOVES:
                 raise HTTPException(status_code=400, detail=f"Gerakan Pose Heal tidak dikenal: {data.pose_move or '-'}")
-            if move in _get_pose_moves_used(match_id, data.player_id):
-                raise HTTPException(status_code=409, detail="Gerakan ini sudah pernah dipakai pada pertandingan ini")
+
+            session_key = (match_id, data.player_id)
+            session = _pose_heal_sessions.get(session_key)
+            now_mono = time.monotonic()
+            if not session or session["id"] != (data.pose_session_id or ""):
+                raise HTTPException(status_code=409, detail="Sesi Pose Heal tidak ditemukan. Scan ulang QR base.")
+            if now_mono > session["expires_at"]:
+                _pose_heal_sessions.pop(session_key, None)
+                raise HTTPException(status_code=409, detail="Sesi Pose Heal kedaluwarsa. Scan ulang QR base.")
+            if move not in session["moves"]:
+                raise HTTPException(status_code=400, detail="Gerakan ini bukan bagian dari sesi acak kamu")
+            if move in session["credited"]:
+                raise HTTPException(status_code=409, detail="Gerakan ini sudah dihitung pada sesi ini")
+            if now_mono - session["last_mark"] < POSE_HEAL_MIN_MOVE_SECONDS:
+                raise HTTPException(status_code=400, detail="Gerakan selesai terlalu cepat, tidak sah")
+
+            # Tandai dulu agar dua permintaan bersamaan tidak sama-sama mendapat HP
+            session["credited"].add(move)
+            session["last_mark"] = now_mono
 
             new_hp = min(max_hp, current_hp + POSE_HEAL_AMOUNT)
             healed_amount = new_hp - current_hp
-
-            # Catat gerakan dulu (unik per match+pemain+gerakan) agar tidak bisa dipakai dua kali
-            try:
-                supabase.table("pose_heal_moves").insert({
-                    "match_id": match_id,
-                    "player_id": data.player_id,
-                    "move_code": move,
-                    "healed_amount": healed_amount,
-                }).execute()
-            except Exception:
-                raise HTTPException(status_code=409, detail="Gerakan ini sudah pernah dipakai pada pertandingan ini")
 
             update_response = (
                 supabase.table("match_players")
@@ -720,14 +736,13 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
             )
             if not update_response.data:
                 # HP gagal disimpan (mis. baru saja tereliminasi) → gerakan dikembalikan
-                try:
-                    supabase.table("pose_heal_moves").delete() \
-                        .eq("match_id", match_id).eq("player_id", data.player_id).eq("move_code", move).execute()
-                except Exception as rollback_error:
-                    print("POSE HEAL ROLLBACK ERROR:", repr(rollback_error))
+                session["credited"].discard(move)
                 raise HTTPException(status_code=409, detail="Gagal menyelesaikan healing")
 
-            moves_used = len(_get_pose_moves_used(match_id, data.player_id))
+            moves_done = len(session["credited"])
+            if moves_done >= len(session["moves"]):
+                _pose_heal_sessions.pop(session_key, None)
+
             try:
                 supabase.table("game_events").insert({
                     "match_id": match_id,
@@ -738,11 +753,13 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                         "station_code": station_code,
                         "team_code": player_team,
                         "pose_move": move,
+                        "pose_session_id": session["id"],
                         "healed_amount": healed_amount,
                         "current_health": new_hp,
                         "max_health": max_hp,
                         "pose_verified": True,
-                        "moves_used": moves_used
+                        "moves_done": moves_done,
+                        "moves_per_session": len(session["moves"]),
                     }
                 }).execute()
             except Exception as event_error:
@@ -756,8 +773,8 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                 "healed_amount": healed_amount,
                 "current_health": new_hp,
                 "max_health": max_hp,
-                "moves_used": moves_used,
-                "moves_total": len(POSE_HEAL_MOVES),
+                "moves_done": moves_done,
+                "moves_total": len(session["moves"]),
                 "is_healing": False
             }
 
@@ -840,19 +857,137 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
         raise HTTPException(status_code=500, detail="Terjadi kesalahan saat memproses healing")
 
 
+def _check_pose_heal_base(match_id: str, member: dict, player_team: str, qr_payload: str):
+    """QR harus base tim sendiri, station aktif, dan base belum hancur. Mengembalikan station_code."""
+    station_code, base_team = _parse_base_qr(qr_payload)
+
+    station_response = (
+        supabase.table("healing_stations")
+        .select("station_code, team_code, is_active")
+        .eq("station_code", station_code)
+        .limit(1)
+        .execute()
+    )
+    if not station_response.data or not station_response.data[0].get("is_active"):
+        raise HTTPException(status_code=404, detail="Healing Station tidak ditemukan atau nonaktif")
+    station = station_response.data[0]
+
+    if player_team != str(station.get("team_code", "")).upper() or player_team != base_team:
+        raise HTTPException(status_code=403, detail="Healing hanya dapat dilakukan di base tim sendiri")
+
+    base = _get_match_base(match_id, member.get("team_id"))
+    if base and base.get("base_health") is not None and base["base_health"] <= 0:
+        raise HTTPException(status_code=400, detail="Base tim kamu sudah hancur, Pose Heal tidak tersedia")
+    return station_code
+
+
+def _pick_pose_moves(match_id: str, player_id: str):
+    """Acak POSE_HEAL_MOVES_PER_SESSION gerakan berbeda; hindari gerakan sesi sebelumnya bila bisa."""
+    previous = set(_pose_heal_last_moves.get((match_id, player_id), ()))
+    pool = [m for m in POSE_HEAL_MOVES if m not in previous]
+    if len(pool) < POSE_HEAL_MOVES_PER_SESSION:
+        pool = list(POSE_HEAL_MOVES)
+    return random.sample(pool, POSE_HEAL_MOVES_PER_SESSION)
+
+
+def _pose_heal_config():
+    return {
+        "heal_per_move": POSE_HEAL_AMOUNT,
+        "moves_per_session": POSE_HEAL_MOVES_PER_SESSION,
+        "max_heal_per_session": POSE_HEAL_AMOUNT * POSE_HEAL_MOVES_PER_SESSION,
+        "prepare_seconds": POSE_HEAL_PREPARE_SECONDS,
+        "window_seconds": POSE_HEAL_WINDOW_SECONDS,
+        "required_seconds": POSE_HEAL_REQUIRED_SECONDS,
+    }
+
+
+def start_pose_heal_session(match_id: str, data: PoseHealSessionRequest):
+    """Scan QR base sendiri → acak gerakan yang harus dilakukan (sesi baru menggantikan yang lama)."""
+    try:
+        match_response = (supabase.table("matches").select("id, status")
+            .eq("id", match_id).limit(1).execute())
+        if not match_response.data:
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+        if match_response.data[0].get("status") != "active":
+            raise HTTPException(status_code=400, detail="Pose Heal hanya tersedia saat pertandingan aktif")
+
+        member_response = (supabase.table("match_players")
+            .select("player_id, team_id, player_status, current_health, max_health, is_eliminated")
+            .eq("match_id", match_id).eq("player_id", data.player_id).limit(1).execute())
+        if not member_response.data:
+            raise HTTPException(status_code=403, detail="Pemain tidak tergabung dalam pertandingan")
+        member = member_response.data[0]
+
+        current_hp = member.get("current_health") if member.get("current_health") is not None else 100
+        max_hp = member.get("max_health") or 100
+        if member.get("is_eliminated") or member.get("player_status") == "eliminated" or current_hp <= 0:
+            raise HTTPException(status_code=400, detail="Pemain tereliminasi dan tidak bisa healing")
+        if current_hp >= max_hp:
+            raise HTTPException(status_code=400, detail="HP kamu sudah penuh. Pose Heal belum diperlukan.")
+
+        team_response = (supabase.table("teams").select("team_code")
+            .eq("id", member.get("team_id")).limit(1).execute())
+        if not team_response.data:
+            raise HTTPException(status_code=400, detail="Tim pemain tidak dapat diverifikasi")
+        player_team = str(team_response.data[0].get("team_code", "")).upper()
+
+        station_code = _check_pose_heal_base(match_id, member, player_team, data.qr_payload)
+
+        key = (match_id, data.player_id)
+        moves = _pick_pose_moves(match_id, data.player_id)
+        _pose_heal_last_moves[key] = tuple(moves)
+        now_mono = time.monotonic()
+        session_id = uuid.uuid4().hex
+        _pose_heal_sessions[key] = {
+            "id": session_id,
+            "moves": moves,
+            "credited": set(),
+            "started_at": now_mono,
+            "last_mark": now_mono,
+            "expires_at": now_mono + POSE_HEAL_SESSION_TTL_SECONDS,
+        }
+        # Bersihkan sesi kedaluwarsa milik pemain lain agar dict tidak membengkak
+        for other_key in [k for k, s in _pose_heal_sessions.items() if s["expires_at"] < now_mono]:
+            _pose_heal_sessions.pop(other_key, None)
+
+        return {
+            "success": True,
+            "session_id": session_id,
+            "station_code": station_code,
+            "team_code": player_team,
+            "moves": moves,
+            "current_health": current_hp,
+            "max_health": max_hp,
+            **_pose_heal_config(),
+        }
+    except HTTPException:
+        raise
+    except Exception as error:
+        print("POSE HEAL SESSION ERROR:", repr(error))
+        raise HTTPException(status_code=500, detail="Gagal memulai sesi Pose Heal")
+
+
 def get_pose_heal_status(match_id: str, player_id: str):
-    """Gerakan Pose Heal yang sudah dipakai pemain (untuk menu 10 gerakan di Player Portal)."""
+    """Aturan Pose Heal + sesi aktif pemain (bila ada)."""
     member_response = (supabase.table("match_players")
         .select("player_id, current_health, max_health, is_eliminated")
         .eq("match_id", match_id).eq("player_id", player_id).limit(1).execute())
     if not member_response.data:
         raise HTTPException(status_code=404, detail="Pemain tidak tergabung dalam pertandingan")
     member = member_response.data[0]
+    session = _pose_heal_sessions.get((match_id, player_id))
+    if session and time.monotonic() > session["expires_at"]:
+        session = None
     return {
         "success": True,
         "player_id": player_id,
         "moves": list(POSE_HEAL_MOVES),
-        "used_moves": _get_pose_moves_used(match_id, player_id),
+        "active_session": {
+            "session_id": session["id"],
+            "moves": session["moves"],
+            "credited": sorted(session["credited"]),
+        } if session else None,
+        **_pose_heal_config(),
         "heal_amount": POSE_HEAL_AMOUNT,
         "current_health": member.get("current_health"),
         "max_health": member.get("max_health") or 100,
@@ -1359,8 +1494,10 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
             "message": (
                 "Tembakan mengenai target"
                 if not blocked
-                else "Target kebal (Ghost Mode)"
+                else f"{target_name} sedang melakukan Ghost Mode, kamu tidak bisa menembaknya"
             ),
+            "target_name": target_name,
+            "ghost_mode_remaining_seconds": health_result.get("ghost_mode_remaining_seconds", 0) if blocked else 0,
             "weapon_level": weapon_level,
             "weapon_damage": weapon_damage,
             "damage_applied": damage_applied,

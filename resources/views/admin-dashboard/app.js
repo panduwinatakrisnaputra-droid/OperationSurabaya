@@ -528,6 +528,113 @@ async function openPostMatchSummary(match) {
 }
 
 // ==============================
+// GHOST MODE WATCH (pemain yang sedang kebal)
+// ==============================
+
+let lastHealthFetchedAt = 0;          // Date.now() saat /health terakhir diterima
+let knownGhostPlayerIds = new Set();  // untuk menyorot pemain yang BARU masuk Ghost Mode
+let ghostWatchMatchId = null;
+
+/** Sisa detik Ghost Mode (hitungan server bila ada, dikurangi waktu sejak /health diterima). */
+function ghostRemainingSeconds(p) {
+    if (!p || p.is_eliminated) return 0;
+    if (p.ghost_mode_remaining_seconds !== undefined && p.ghost_mode_remaining_seconds !== null) {
+        const elapsed = lastHealthFetchedAt ? (Date.now() - lastHealthFetchedAt) / 1000 : 0;
+        return Math.max(0, Math.ceil(Number(p.ghost_mode_remaining_seconds) - elapsed));
+    }
+    if (!p.ghost_mode_until) return 0;
+    const until = new Date(p.ghost_mode_until).getTime();
+    return Number.isNaN(until) ? 0 : Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+const formatMmSs = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
+/** Waktu lokal (ms) saat Ghost Mode berakhir: dipakai ticker hitung mundur. */
+const ghostExpiryMs = p => Date.now() + ghostRemainingSeconds(p) * 1000;
+
+function renderGhostWatch(healthPlayers = [], events = [], teams = [], matchId = null) {
+    const section = document.getElementById('ghostWatch');
+    const list = document.getElementById('ghostWatchList');
+    const count = document.getElementById('ghostWatchCount');
+    if (!section || !list) return;
+
+    if (matchId !== ghostWatchMatchId) {
+        knownGhostPlayerIds = new Set();
+        ghostWatchMatchId = matchId;
+    }
+
+    // Sumber kekebalan terakhir per pemain (Ghost Mode QR atau Rover) dari event log
+    const sourceMap = new Map();
+    for (const ev of events || []) {
+        if ((ev.event_type === 'ghost_mode_activated' || ev.event_type === 'rover_activated')
+            && ev.actor_player_id && !sourceMap.has(ev.actor_player_id)) {
+            sourceMap.set(ev.actor_player_id, ev.event_type === 'rover_activated' ? 'ROVER' : 'GHOST QR');
+        }
+    }
+    const colorMap = new Map((teams || []).map(t => [String(t.team_code || '').toUpperCase(), t.team_color || '#94A3B8']));
+
+    const ghosts = (healthPlayers || [])
+        .filter(p => ghostRemainingSeconds(p) > 0)
+        .sort((a, b) => ghostRemainingSeconds(a) - ghostRemainingSeconds(b));
+
+    section.classList.toggle('hidden', !ghosts.length);
+    if (count) count.textContent = `${ghosts.length} PEMAIN`;
+    list.innerHTML = '';
+
+    const currentIds = new Set();
+    ghosts.forEach(p => {
+        currentIds.add(p.player_id);
+        const remaining = ghostRemainingSeconds(p);
+        const color = colorMap.get(String(p.team_code || '').toUpperCase()) || '#94A3B8';
+
+        const item = document.createElement('div');
+        item.className = 'ghost-watch-item' + (knownGhostPlayerIds.has(p.player_id) ? '' : ' is-new');
+        item.style.setProperty('--team-color', color);
+
+        const who = document.createElement('div');
+        who.className = 'ghost-watch-who';
+        const name = document.createElement('strong');
+        name.textContent = `#${p.player_number ?? '-'} ${p.full_name || p.username || 'Player'}`;
+        const meta = document.createElement('small');
+        meta.textContent = `TIM ${p.team_code || '-'} · ${sourceMap.get(p.player_id) || 'GHOST MODE'} · HP ${p.current_health ?? '-'}`;
+        who.append(name, meta);
+
+        const timer = document.createElement('b');
+        timer.className = 'ghost-watch-timer';
+        timer.dataset.ghostExpiry = String(ghostExpiryMs(p));
+        timer.textContent = formatMmSs(remaining);
+
+        const bar = document.createElement('div');
+        bar.className = 'ghost-watch-bar';
+        const fill = document.createElement('i');
+        // durasi standar 180 dtk (Ghost Mode & Rover); dibatasi 100%
+        fill.style.width = `${Math.min(100, (remaining / 180) * 100)}%`;
+        fill.dataset.ghostExpiry = timer.dataset.ghostExpiry;
+        bar.appendChild(fill);
+
+        item.append(who, timer, bar);
+        list.appendChild(item);
+    });
+    knownGhostPlayerIds = currentIds;
+}
+
+/** Perbarui semua hitung mundur Ghost Mode tiap detik tanpa menunggu refresh 4 dtk. */
+function tickGhostCountdowns() {
+    const now = Date.now();
+    document.querySelectorAll('[data-ghost-expiry]').forEach(el => {
+        const remaining = Math.max(0, Math.ceil((Number(el.dataset.ghostExpiry) - now) / 1000));
+        if (el.tagName === 'I') {
+            el.style.width = `${Math.min(100, (remaining / 180) * 100)}%`;
+        } else if (el.classList.contains('ghost-status')) {
+            el.textContent = remaining > 0 ? `👻 GHOST MODE · ${formatMmSs(remaining)}` : 'ALIVE';
+        } else {
+            el.textContent = remaining > 0 ? formatMmSs(remaining) : 'BERAKHIR';
+        }
+    });
+}
+setInterval(tickGhostCountdowns, 1000);
+
+// ==============================
 // TEAM RENDER
 // ==============================
 
@@ -562,7 +669,9 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             : 0;
 
         const eliminated = health?.is_eliminated ?? false;
-        const healing = health?.is_healing ?? false;
+        const healing = (health?.is_healing || health?.is_pose_healing) ?? false;
+        const ghostSeconds = ghostRemainingSeconds(health);
+        const ghost = !eliminated && ghostSeconds > 0;
 
         const hpColor = eliminated
             ? 'var(--red)'
@@ -581,6 +690,7 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             border-left:3px solid ${color};
             background:#0d151e;
         `;
+        if (ghost) card.classList.add('player-card-ghost');
 
         const name = document.createElement('strong');
         name.textContent = player.full_name || player.username;
@@ -636,16 +746,22 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
 
         status.textContent = eliminated
             ? 'ELIMINATED'
-            : healing
-                ? 'HEALING'
-                : 'ALIVE';
+            : ghost
+                ? `👻 GHOST MODE · ${formatMmSs(ghostSeconds)}`
+                : healing
+                    ? (health?.is_pose_healing ? 'POSE HEALING DI BASE' : 'HEALING')
+                    : 'ALIVE';
+        if (ghost) {
+            status.classList.add('ghost-status');
+            status.dataset.ghostExpiry = String(ghostExpiryMs(health));
+        }
 
         status.style.cssText = `
             display:block;
             margin-top:8px;
             font:10px DM Mono,monospace;
             font-weight:bold;
-            color:${eliminated ? 'var(--red)' : healing ? '#f0b84b' : 'var(--lime)'};
+            color:${eliminated ? 'var(--red)' : ghost ? '#55cdff' : healing ? '#f0b84b' : 'var(--lime)'};
         `;
 
         card.append(name, meta, hpInfo, hpBackground, status);
@@ -812,7 +928,6 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
                     .bindPopup(`<strong>${team.team_name || team.team_code} BASE</strong>`);
             });
         }
-        const now = new Date();
 
         healthPlayers.forEach((p, idx) => {
             const stats = analyticsMap.get(p.player_id) || {};
@@ -836,8 +951,7 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
                 posLabel = `${teamInfo.team_name || p.team_code || 'TEAM'} · ESTIMATED POSITION`;
             }
 
-            const ghostExpiry = p.ghost_mode_until ? new Date(p.ghost_mode_until) : null;
-            const isGhost = ghostExpiry && !isNaN(ghostExpiry) && ghostExpiry > now && !p.is_eliminated;
+            const isGhost = ghostRemainingSeconds(p) > 0;
 
             const dotClasses = [
                 'player-dot-marker',
@@ -858,12 +972,13 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
                     <strong style="color:${teamColor};">${playerName}</strong><br>
                     <span>TIM: ${p.team_code} · HP: ${p.current_health ?? 100}/${p.max_health ?? 100}</span><br>
                     <span>JARAK TEMPUH: <b>${dist.toFixed(2)} m</b></span><br>
+                    ${isGhost ? `<span style="color:#55cdff;font-weight:bold;">👻 GHOST MODE · ${formatMmSs(ghostRemainingSeconds(p))}</span><br>` : ''}
                     <small style="color:#8b949e;">${posLabel}</small>
                 </div>
             `;
 
             L.marker(coords, { icon: dotIcon })
-                .bindTooltip(`#${p.player_number ?? '-'} ${playerName}`, {
+                .bindTooltip(`${isGhost ? '👻 ' : ''}#${p.player_number ?? '-'} ${playerName}`, {
                     permanent: true,
                     direction: 'top',
                     offset: [0, -8],
@@ -1103,6 +1218,7 @@ function renderPlayerAnalytics(players = [], teams = []) {
 // ==============================
 
 function clearDashboard() {
+    renderGhostWatch([], [], [], null);
     renderDynamicTeams([]);
     renderTeamMobility([], []);
     renderFieldMapAndTelemetry(null, [], [], [], []);
@@ -1213,8 +1329,10 @@ async function refreshDashboard() {
 
             const healthPlayers = healthResult.players || [];
             const events = eventResult.events || [];
+            lastHealthFetchedAt = Date.now();
 
             renderEventLog(events);
+            renderGhostWatch(healthPlayers, events, lobbyResult.lobby?.teams || [], activeMatch.id);
 
             const healthMap = new Map(
                 healthPlayers.map(player => [
