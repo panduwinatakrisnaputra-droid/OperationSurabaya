@@ -6,6 +6,7 @@
     <title>OPERATION: SURABAYA — Command Center</title>
     <link rel="stylesheet" href="style.css?v=4">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    
     <style>
         .hidden { display: none !important; }
         /* Sidebar Sub-Navigation under Match Browse */
@@ -640,6 +641,153 @@
             color: var(--muted);
             font: 12px 'DM Mono', monospace;
         }
+        /* Kunci Tactical Comms agar hanya tampil di Overview */
+        body.view-camera #commsHostSection,
+        body.view-browse #commsHostSection,
+        body.view-summary #commsHostSection {
+            display: none !important;
+        }
+        /* ==========================================
+           OVERVIEW HYBRID VIEW: CAROUSEL & SCROLL MODE
+           ========================================== */
+           .overview-deck-section {
+            margin-top: 12px;
+            margin-bottom: 14px;
+        }
+        .overview-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            border: 1px solid var(--line);
+            background: #0d151e;
+            margin-bottom: 12px;
+        }
+        .overview-slide-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .overview-tab-btn {
+            background: #091017;
+            color: var(--muted);
+            border: 1px solid var(--line);
+            padding: 6px 11px;
+            font: 700 10px 'DM Mono', monospace;
+            letter-spacing: 0.5px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .overview-tab-btn:hover {
+            border-color: var(--lime);
+            color: #e6edf3;
+        }
+        .overview-deck-section.mode-carousel .overview-tab-btn.active {
+            background: rgba(163, 230, 53, 0.14);
+            border-color: var(--lime);
+            color: var(--lime);
+        }
+        .overview-controls-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .carousel-nav-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .overview-deck-section.mode-scroll .carousel-nav-group {
+            display: none;
+        }
+        .carousel-step-indicator {
+            font: 700 10px 'DM Mono', monospace;
+            color: var(--lime);
+            padding: 0 4px;
+            min-width: 38px;
+            text-align: center;
+        }
+        .view-mode-switch {
+            display: inline-flex;
+            border: 1px solid var(--line);
+            background: #091017;
+            padding: 2px;
+            gap: 2px;
+        }
+        .mode-switch-btn {
+            background: transparent;
+            color: var(--muted);
+            border: none;
+            padding: 5px 10px;
+            font: 700 10px 'DM Mono', monospace;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .mode-switch-btn.active {
+            background: var(--lime);
+            color: #081006;
+        }
+
+        /* Carousel Viewport & Track */
+        .overview-deck-section.mode-carousel .overview-viewport {
+            overflow: hidden;
+            width: 100%;
+            position: relative;
+        }
+        .overview-deck-section.mode-carousel .overview-track {
+            display: flex;
+            width: 100%;
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
+        }
+        .overview-deck-section.mode-carousel .overview-slide {
+            flex: 0 0 100%;
+            width: 100%;
+            min-width: 100%;
+            max-height: 560px;
+            overflow-y: auto;
+            padding-right: 2px;
+        }
+        .overview-deck-section.mode-carousel .overview-slide::-webkit-scrollbar {
+            width: 6px;
+        }
+        .overview-deck-section.mode-carousel .overview-slide::-webkit-scrollbar-track {
+            background: #091017;
+        }
+        .overview-deck-section.mode-carousel .overview-slide::-webkit-scrollbar-thumb {
+            background: #26313d;
+            border-radius: 3px;
+        }
+        .overview-deck-section.mode-carousel .overview-slide::-webkit-scrollbar-thumb:hover {
+            background: var(--lime);
+        }
+        .overview-deck-section.mode-carousel #tacticalMap {
+            height: 340px;
+        }
+
+        /* Scroll Mode (Tampilan Vertikal Penuh) */
+        .overview-deck-section.mode-scroll .overview-viewport {
+            overflow: visible;
+        }
+        .overview-deck-section.mode-scroll .overview-track {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            transform: none !important;
+        }
+        .overview-deck-section.mode-scroll .overview-slide {
+            width: 100%;
+            max-height: none;
+            overflow-y: visible;
+        }
+        .overview-slide-card {
+            border: 1px solid var(--line);
+            background: #0d151e;
+            padding: 16px;
+        }
     </style>
 </head>
 
@@ -808,101 +956,133 @@
                 </div>
             </section>
 
-            <section class="overview" id="overview">
-      <div class="team-panels-grid" id="teamPanels">
-        <div class="chart-empty">Menunggu konfigurasi tim pertandingan...</div>
-                </div>
-
-                <div class="map-panel" id="map">
-                    <div class="panel-head">
-                        <div>
-                            <small>ARENA INTELLIGENCE · PLAYER TRACKING</small>
-                            <h2>LIVE FIELD MAP</h2>
-                        </div>
-                        <div class="map-head-actions">
-                            <button class="btn-mini" id="recenterMapBtn" title="Pusatkan Peta">⌖ CENTER</button>
-                            <span class="map-status">AWAITING DATA</span>
-                        </div>
+            <section class="overview-deck-section mode-carousel" id="overview">
+                <!-- BAR NAVIGASI SLIDE & TOGGLE CAROUSEL / SCROLL -->
+                <div class="overview-toolbar">
+                    <div class="overview-slide-tabs" id="overviewSlideTabs">
+                        <button type="button" class="overview-tab-btn active" data-slide-idx="0">01 · DATA PEMAIN</button>
+                        <button type="button" class="overview-tab-btn" data-slide-idx="1">02 · LIVE MAP</button>
+                        <button type="button" class="overview-tab-btn" data-slide-idx="2">03 · STATISTIK PEMAIN</button>
+                        <button type="button" class="overview-tab-btn" data-slide-idx="3">04 · EVENT LOG</button>
                     </div>
 
-                    <div class="map-wrapper">
-                        <div id="tacticalMap"></div>
-                    </div>
-
-                    <div class="mobility-panel">
-                        <div class="mobility-header">
-                            <span>JARAK TEMPUH KESELURUHAN</span>
-                            <span id="totalArenaDistance">TOTAL: 0.00 m</span>
+                    <div class="overview-controls-right">
+                        <div class="carousel-nav-group" id="carouselNavGroup">
+                            <button type="button" class="btn-mini" id="overviewPrevBtn" title="Geser ke Kiri">‹ KIRI</button>
+                            <span class="carousel-step-indicator" id="overviewStepIndicator">1 / 4</span>
+                            <button type="button" class="btn-mini" id="overviewNextBtn" title="Geser ke Kanan">KANAN ›</button>
                         </div>
 
-          <div class="mobility-teams" id="teamMobilityStats">
-            <span class="chart-empty">Statistik jarak per tim akan muncul di sini.</span>
-                        </div>
-          <div class="mobility-bar-track dynamic-mobility-track" id="teamMobilityBars"></div>
-                    </div>
-
-                    <div class="map-foot">
-                        <span>PLAYER TRACKING <b id="activeUnitsVal">0 UNITS</b></span>
-                        <span>BASE STATUS <b id="overallBaseVal">STANDBY</b></span>
-                    </div>
-                </div>
-
-                <div class="team-panel blue">
-                    <div class="team-title">
-                        <span>B</span>
-                        <div>
-                            <small>FACTION 02</small>
-                            <h2>BLUE TEAM</h2>
-                        </div>
-                        <b id="blueCount">0 PLAYERS</b>
-                    </div>
-
-                    <div class="empty">Belum ada pemain terhubung</div>
-                    <div id="bluePlayers"></div>
-                </div>
-
-            </section>
-
-            <section class="lower-grid">
-
-                <div class="panel analytics" id="analytics">
-                    <div class="panel-head">
-                        <div>
-                            <small>PERFORMANCE INTELLIGENCE</small>
-                            <h2>PLAYER ANALYTICS</h2>
-                        </div>
-                        <span class="muted-tag" id="analyticsStatus">WAITING DATA</span>
-                    </div>
-
-                    <div id="playerAnalyticsList" class="player-analytics-list">
-                        <div class="chart-empty">
-                            Statistik pemain akan muncul setelah data pertandingan diterima.
+                        <div class="view-mode-switch" role="group" aria-label="Pilih Mode Tampilan Overview">
+                            <button type="button" class="mode-switch-btn active" id="btnModeCarousel">CAROUSEL</button>
+                            <button type="button" class="mode-switch-btn" id="btnModeScroll">SCROLL</button>
                         </div>
                     </div>
                 </div>
 
-                <div class="panel logs" id="logs">
-                    <div class="panel-head">
-                        <div>
-                            <small>LIVE ACTIVITY STREAM</small>
-                            <h2>EVENT LOG</h2>
+                <!-- VIEWPORT SLIDE (BERGESER HORIZONTAL DI CAROUSEL, MENUMPUK VERTIKAL DI SCROLL) -->
+                <div class="overview-viewport" id="overviewViewport">
+                    <div class="overview-track" id="overviewTrack">
+
+                        <!-- SLIDE 1: DATA PEMAIN -->
+                        <div class="overview-slide" data-slide-panel="0">
+                            <div class="overview-slide-card">
+                                <div class="panel-head" style="margin-bottom:12px;">
+                                    <div>
+                                        <small>SQUAD ROSTER &amp; HEALTH STATUS</small>
+                                        <h2>DATA PEMAIN</h2>
+                                    </div>
+                                    <span class="muted-tag">LIVE ROSTER</span>
+                                </div>
+                                <div class="team-panels-grid" id="teamPanels">
+                                    <div class="chart-empty">Menunggu konfigurasi tim pertandingan...</div>
+                                </div>
+                            </div>
                         </div>
 
-                        <div class="log-actions">
-                            <span class="muted-tag" id="eventCountTag">0 EVENTS</span>
-                            <button class="btn clear-log" id="clearLogBtn" disabled>
-                                CLEAR LOG
-                            </button>
+                        <!-- SLIDE 2: LIVE FIELD MAP -->
+                        <div class="overview-slide" data-slide-panel="1">
+                            <div class="map-panel" id="map" style="margin:0;">
+                                <div class="panel-head">
+                                    <div>
+                                        <small>ARENA INTELLIGENCE · PLAYER TRACKING</small>
+                                        <h2>LIVE FIELD MAP</h2>
+                                    </div>
+                                    <div class="map-head-actions">
+                                        <button class="btn-mini" id="recenterMapBtn" title="Pusatkan Peta">⌖ CENTER</button>
+                                        <span class="map-status">AWAITING DATA</span>
+                                    </div>
+                                </div>
+
+                                <div class="map-wrapper">
+                                    <div id="tacticalMap"></div>
+                                </div>
+
+                                <div class="mobility-panel">
+                                    <div class="mobility-header">
+                                        <span>JARAK TEMPUH KESELURUHAN</span>
+                                        <span id="totalArenaDistance">TOTAL: 0.00 m</span>
+                                    </div>
+
+                                    <div class="mobility-teams" id="teamMobilityStats">
+                                        <span class="chart-empty">Statistik jarak per tim akan muncul di sini.</span>
+                                    </div>
+                                    <div class="mobility-bar-track dynamic-mobility-track" id="teamMobilityBars"></div>
+                                </div>
+
+                                <div class="map-foot">
+                                    <span>PLAYER TRACKING <b id="activeUnitsVal">0 UNITS</b></span>
+                                    <span>BASE STATUS <b id="overallBaseVal">STANDBY</b></span>
+                                </div>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="log-empty" id="logEmpty">
-                        Belum ada aktivitas pertandingan.
-                    </div>
+                        <!-- SLIDE 3: STATISTIK PEMAIN -->
+                        <div class="overview-slide" data-slide-panel="2">
+                            <div class="panel analytics" id="analytics" style="margin:0;">
+                                <div class="panel-head">
+                                    <div>
+                                        <small>PERFORMANCE INTELLIGENCE</small>
+                                        <h2>PLAYER ANALYTICS</h2>
+                                    </div>
+                                    <span class="muted-tag" id="analyticsStatus">WAITING DATA</span>
+                                </div>
 
-                    <div id="logList"></div>
+                                <div id="playerAnalyticsList" class="player-analytics-list">
+                                    <div class="chart-empty">
+                                        Statistik pemain akan muncul setelah data pertandingan diterima.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- SLIDE 4: EVENT LOG -->
+                        <div class="overview-slide" data-slide-panel="3">
+                            <div class="panel logs" id="logs" style="margin:0;">
+                                <div class="panel-head">
+                                    <div>
+                                        <small>LIVE ACTIVITY STREAM</small>
+                                        <h2>EVENT LOG</h2>
+                                    </div>
+
+                                    <div class="log-actions">
+                                        <span class="muted-tag" id="eventCountTag">0 EVENTS</span>
+                                        <button class="btn clear-log" id="clearLogBtn" disabled>
+                                            CLEAR LOG
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="log-empty" id="logEmpty">
+                                    Belum ada aktivitas pertandingan.
+                                </div>
+
+                                <div id="logList"></div>
+                            </div>
+                        </div>
+
+                    </div>
                 </div>
-
             </section>
             <!-- TACTICAL COMMS (HOST LIVE VOICE BROADCAST & SQUAD MONITOR) -->
     <section class="panel" id="commsHostSection" style="margin-top:12px;margin-bottom:16px;">
@@ -986,9 +1166,9 @@
     </main>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-    <script src="app.js?v=9"></script>
+    <script src="app.js?v=13"></script>
     <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-    <script src="comms-host.js"></script>
+    <script src="comms-host.js?v=2"></script>
 </body>
 </html>

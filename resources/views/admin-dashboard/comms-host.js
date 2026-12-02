@@ -59,53 +59,80 @@
   }
 
   function normalizeTeamKey(raw) {
-    const v = String(raw || '').trim().toLowerCase();
+    let v = String(raw || '').trim().toLowerCase();
     if (!v) return '';
-    if (v === 'red' || v === 'merah' || v.includes('red') || v.includes('merah')) return 'merah';
-    if (v === 'blue' || v === 'biru' || v.includes('blue') || v.includes('biru')) return 'biru';
+    v = v
+      .replace(/[_-]+/g, ' ')
+      .replace(/^(tim|team)\s+/i, '')
+      .replace(/\s+(tim|team)$/i, '')
+      .trim();
+
+    if (/\b(red|merah)\b/.test(v)) return 'merah';
+    if (/\b(blue|biru)\b/.test(v)) return 'biru';
+    if (/\b(green|hijau)\b/.test(v)) return 'hijau';
+    if (/\b(yellow|kuning)\b/.test(v)) return 'kuning';
     return v.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
   }
 
+  function formatTeamLabel(rawLabel, fallbackKey = '') {
+    let clean = String(rawLabel || fallbackKey || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+    clean = clean.replace(/(\bTEAM\b\s*){2,}$/i, 'TEAM').trim();
+    if (!clean) return fallbackKey.toUpperCase();
+    if (clean.endsWith('TEAM') || clean.startsWith('TIM ')) return clean;
+    return `${clean} TEAM`;
+  }
+
   function getTeamAccent(teamKey) {
-    if (teamKey === 'merah') return '#ff4d4d';
-    if (teamKey === 'biru') return '#3b9eff';
-    if (teamKey === 'green' || teamKey === 'hijau') return '#22c55e';
-    if (teamKey === 'yellow' || teamKey === 'kuning') return '#eab308';
+    const k = normalizeTeamKey(teamKey);
+    if (k === 'merah') return '#ff4d4d';
+    if (k === 'biru') return '#3b9eff';
+    if (k === 'hijau') return '#22c55e';
+    if (k === 'kuning') return '#eab308';
     return '#c7f36b';
   }
 
   function mergeTeamsWithMatchContext(serverTeams = []) {
     const merged = [];
     const byKey = new Map();
+    const byLabel = new Map();
 
-    const addOrUpdate = (item) => {
-      const key = normalizeTeamKey(item.key || item.team_code || item.code || item.label || item.team_name);
+    const addOrUpdate = (item, preferLabel = false) => {
+      if (!item) return;
+      const key = normalizeTeamKey(
+        item.key || item.team_code || item.code || item.label || item.team_name || item.name
+      );
       if (!key) return;
-      const rawLabel = String(item.label || item.team_name || item.name || key).trim().toUpperCase();
-      const label = rawLabel.endsWith('TEAM') || rawLabel.startsWith('TIM ') ? rawLabel : `${rawLabel} TEAM`;
+
+      const label = formatTeamLabel(item.label || item.team_name || item.name, key);
       const max = Number(item.max ?? item.capacity ?? item.max_players ?? 10) || 10;
       const online = Number(item.online ?? 0);
       const joined = Number(item.joined ?? item.total ?? 0);
 
-      if (byKey.has(key)) {
-        const existing = byKey.get(key);
-        existing.label = label || existing.label;
+      const existing = byKey.get(key) || byLabel.get(label);
+      if (existing) {
+        if (preferLabel && label) existing.label = label;
         existing.max = max || existing.max;
         existing.online = Math.max(existing.online, online);
         existing.joined = Math.max(existing.joined, joined);
+        byKey.set(key, existing);
+        byLabel.set(existing.label, existing);
       } else {
         const obj = { key, label, online, joined, max };
         byKey.set(key, obj);
+        byLabel.set(label, obj);
         merged.push(obj);
       }
     };
 
     const matchCtx = window.activeMatchCommsContext;
     if (matchCtx && Array.isArray(matchCtx.teams)) {
-      matchCtx.teams.forEach(addOrUpdate);
+      matchCtx.teams.forEach((t) => addOrUpdate(t, true));
     }
 
-    (serverTeams || []).forEach(addOrUpdate);
+    (serverTeams || []).forEach((t) => addOrUpdate(t, false));
 
     return merged;
   }
@@ -114,13 +141,15 @@
     const container = $('commsHostRoomList');
     if (!container) return;
     if (!rooms.length) {
-      container.innerHTML = '<div class="chart-empty">Belum ada Room aktif. Buat dari sini atau tunggu pemain membuat Operation Room.</div>';
+      container.innerHTML =
+        '<div class="chart-empty">Belum ada Room aktif. Buat dari sini atau tunggu pemain membuat Operation Room.</div>';
       return;
     }
     container.innerHTML = rooms
       .map((r) => {
-        const teamBadges = Array.isArray(r.teams) && r.teams.length
-          ? r.teams.map((t) => `${escapeHtml(t.label)}: ${t.online}/${t.max}`).join(' · ')
+        const dedupedTeams = mergeTeamsWithMatchContext(r.teams || []);
+        const teamBadges = dedupedTeams.length
+          ? dedupedTeams.map((t) => `${escapeHtml(t.label)}: ${t.online}/${t.max}`).join(' · ')
           : `Merah: ${r.red_online}/${r.red_max || 10} · Biru: ${r.blue_online}/${r.blue_max || 10}`;
         return `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);background:#0d151e;margin-bottom:6px;">
@@ -164,7 +193,7 @@
           { key: 'biru', label: 'TIM BIRU', online: 0, joined: 0, max: 10 }
         ];
 
-    // 1. Render tombol target Live Voice untuk setiap tim
+    // 1. Render tombol target Live Voice untuk setiap tim (tanpa duplikat)
     const targetWrap = $('commsHostVoiceTargets');
     if (targetWrap) {
       const teamBtns = roomTeams
@@ -184,7 +213,7 @@
       });
     }
 
-    // 2. Render kolom Speech-to-Text & roster untuk setiap tim
+    // 2. Render kolom Speech-to-Text & roster untuk setiap tim (tanpa duplikat)
     const grid = $('commsHostTeamsGrid');
     if (grid) {
       grid.innerHTML = roomTeams
@@ -213,7 +242,6 @@
         });
       });
 
-      // Pulihkan kembali seluruh pesan Speech-to-Text tiap tim setelah grid dibangun ulang
       roomTeams.forEach((t) => {
         const box = $(`commsHostChat_${t.key}`);
         const history = messagesByTeam[t.key] || [];
@@ -231,7 +259,8 @@
     latestPlayers = players || [];
     if (Array.isArray(teams) && teams.length) {
       teams.forEach((t) => {
-        const capEl = $(`commsTeamCap_${t.key}`);
+        const key = normalizeTeamKey(t.key || t.team_code || t.label) || t.key;
+        const capEl = $(`commsTeamCap_${key}`);
         if (capEl) capEl.textContent = `${t.online}/${t.max}`;
       });
     }
@@ -239,7 +268,7 @@
     roomTeams.forEach((t) => {
       const box = $(`commsHostRoster_${t.key}`);
       if (!box) return;
-      const list = latestPlayers.filter((p) => p.team === t.key);
+      const list = latestPlayers.filter((p) => normalizeTeamKey(p.team) === t.key);
       box.innerHTML = list.length
         ? list
             .map(
@@ -255,24 +284,27 @@
     if (!msg || !msg.team) return;
     if (msg.room_id && activeRoomId && msg.room_id !== activeRoomId) return;
 
-    if (msg.message_id) {
-      if (seenMessageIds.has(msg.message_id)) return;
-      seenMessageIds.add(msg.message_id);
+    const teamKey = normalizeTeamKey(msg.team) || msg.team;
+    const normalizedMsg = { ...msg, team: teamKey };
+
+    if (normalizedMsg.message_id) {
+      if (seenMessageIds.has(normalizedMsg.message_id)) return;
+      seenMessageIds.add(normalizedMsg.message_id);
     }
 
-    messagesByTeam[msg.team] = messagesByTeam[msg.team] || [];
-    messagesByTeam[msg.team].push(msg);
+    messagesByTeam[teamKey] = messagesByTeam[teamKey] || [];
+    messagesByTeam[teamKey].push(normalizedMsg);
 
-    const box = $(`commsHostChat_${msg.team}`);
+    const box = $(`commsHostChat_${teamKey}`);
     if (!box) {
       buildDynamicTeamUI([
         ...roomTeams,
-        { key: msg.team, label: msg.team_label || msg.team.toUpperCase(), online: 1, joined: 1, max: 10 }
+        { key: teamKey, label: normalizedMsg.team_label || teamKey.toUpperCase(), online: 1, joined: 1, max: 10 }
       ]);
       return;
     }
 
-    renderChatItemToBox(box, msg);
+    renderChatItemToBox(box, normalizedMsg);
   }
 
   function updateBroadcastButtonsUI() {
@@ -280,7 +312,7 @@
       const t = btn.getAttribute('data-voice-target');
       const isActive = broadcastTarget === t;
       btn.style.background = isActive ? 'var(--lime)' : '#111a24';
-      btn.style.color = isActive ? '#0a1017' : (t === 'none' || t === 'all' ? 'var(--lime)' : getTeamAccent(t));
+      btn.style.color = isActive ? '#0a1017' : t === 'none' || t === 'all' ? 'var(--lime)' : getTeamAccent(t);
       btn.style.borderColor = isActive ? 'var(--lime)' : 'var(--line)';
     });
   }
@@ -368,12 +400,13 @@
       merah: data.red_messages || [],
       biru: data.blue_messages || []
     };
-    Object.entries(byTeam).forEach(([teamKey, list]) => {
+    Object.entries(byTeam).forEach(([rawTeamKey, list]) => {
+      const teamKey = normalizeTeamKey(rawTeamKey) || rawTeamKey;
       messagesByTeam[teamKey] = messagesByTeam[teamKey] || [];
       (list || []).forEach((msg) => {
         if (msg.message_id && seenMessageIds.has(msg.message_id)) return;
         if (msg.message_id) seenMessageIds.add(msg.message_id);
-        messagesByTeam[teamKey].push(msg);
+        messagesByTeam[teamKey].push({ ...msg, team: teamKey });
       });
     });
 
@@ -397,6 +430,21 @@
     $('commsHostLobbyBox')?.classList.remove('hidden');
   }
 
+  function buildTeamsPayload(ctx) {
+    const deduped = mergeTeamsWithMatchContext(
+      (ctx?.teams || []).map((t) => ({
+        key: t.team_code,
+        label: t.team_name || t.team_code,
+        max: Number(t.capacity || 10)
+      }))
+    );
+    return deduped.map((t) => ({
+      code: t.key,
+      name: t.label,
+      max_players: t.max
+    }));
+  }
+
   function syncWithActiveMatch(ctx) {
     if (!ctx || !ctx.room_code) {
       lastSyncedSignature = '';
@@ -409,11 +457,7 @@
 
     if (!socket.connected) return;
 
-    const teamsPayload = (ctx.teams || []).map((t) => ({
-      code: normalizeTeamKey(t.team_code),
-      name: `${t.team_name || t.team_code} TEAM`,
-      max_players: Number(t.capacity || 10)
-    }));
+    const teamsPayload = buildTeamsPayload(ctx);
     const sig = `${ctx.room_code}|${teamsPayload.map((t) => `${t.code}:${t.max_players}`).join(',')}`;
     if (sig === lastSyncedSignature && activeRoomId === ctx.room_code) return;
     lastSyncedSignature = sig;
@@ -489,8 +533,9 @@
         merah: data.red,
         biru: data.blue
       };
-      for (const [teamKey, info] of Object.entries(channels)) {
-        if (info?.token) {
+      for (const [rawTeamKey, info] of Object.entries(channels)) {
+        const teamKey = normalizeTeamKey(rawTeamKey) || rawTeamKey;
+        if (info?.token && !voiceRoomsByTeam[teamKey]) {
           voiceRoomsByTeam[teamKey] = await connectTeamChannel(data.url, info.token, teamKey);
         }
       }
@@ -517,11 +562,7 @@
     $('commsHostCreateBtn')?.addEventListener('click', () => {
       const hostName = ($('commsHostName')?.value || '').trim() || 'Command Center';
       const ctx = window.activeMatchCommsContext;
-      const teamsPayload = (ctx?.teams || []).map((t) => ({
-        code: normalizeTeamKey(t.team_code),
-        name: `${t.team_name || t.team_code} TEAM`,
-        max_players: Number(t.capacity || 10)
-      }));
+      const teamsPayload = buildTeamsPayload(ctx);
       socket.emit('host_create_room', {
         room_id: ctx?.room_code || undefined,
         room_name: ctx?.match_name || undefined,

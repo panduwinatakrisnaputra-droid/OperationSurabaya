@@ -18,7 +18,27 @@ from app.Models.match import (
 )
 
 WEAPON_DAMAGE_BY_LEVEL = {1: 10, 2: 15, 3: 20, 4: 25}
-
+def _get_player_display_name(player_id: str) -> str:
+    if not player_id:
+        return "Unknown Player"
+    try:
+        res = (
+            supabase.table("players")
+            .select("full_name, username, player_number")
+            .eq("id", player_id)
+            .limit(1)
+            .execute()
+        )
+        if res.data:
+            row = res.data[0]
+            name = (row.get("full_name") or row.get("username") or "").strip()
+            if name:
+                return name
+            if row.get("player_number") is not None:
+                return f"Player #{row['player_number']}"
+    except Exception:
+        pass
+    return "Unknown Player"
 SHOOT_COOLDOWN_SECONDS = 1.0
 _last_shot_at = {}  # player_id -> monotonic time tembakan terakhir
 
@@ -241,9 +261,8 @@ def get_match_health(match_id: str):
         )
 
 
-def update_player_health(match_id: str, data: HealthUpdate):
+def update_player_health(match_id: str, data: HealthUpdate, record_event: bool = True):
     try:
-        # 1. Pastikan pertandingan sedang aktif
         match_response = (
             supabase.table("matches")
             .select("id, status")
@@ -253,18 +272,11 @@ def update_player_health(match_id: str, data: HealthUpdate):
         )
 
         if not match_response.data:
-            raise HTTPException(
-                status_code=404,
-                detail="Pertandingan tidak ditemukan"
-            )
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
 
         if match_response.data[0]["status"] != "active":
-            raise HTTPException(
-                status_code=400,
-                detail="Pertandingan belum aktif"
-            )
+            raise HTTPException(status_code=400, detail="Pertandingan belum aktif")
 
-        # 2. Ambil data pemain dalam pertandingan
         member_response = (
             supabase.table("match_players")
             .select("*")
@@ -275,20 +287,15 @@ def update_player_health(match_id: str, data: HealthUpdate):
         )
 
         if not member_response.data:
-            raise HTTPException(
-                status_code=404,
-                detail="Pemain tidak ditemukan dalam pertandingan"
-            )
+            raise HTTPException(status_code=404, detail="Pemain tidak ditemukan dalam pertandingan")
 
         member = member_response.data[0]
 
         if member.get("is_eliminated"):
-            raise HTTPException(
-                status_code=400,
-                detail="Pemain sudah tereliminasi"
-            )
+            raise HTTPException(status_code=400, detail="Pemain sudah tereliminasi")
 
-        # Ghost Mode memberikan kekebalan penuh terhadap damage
+        target_name = _get_player_display_name(data.player_id)
+
         ghost_until = member.get("ghost_mode_until")
         if ghost_until:
             try:
@@ -309,24 +316,18 @@ def update_player_health(match_id: str, data: HealthUpdate):
             except (TypeError, ValueError):
                 pass
 
-        # 3. Hitung HP baru
         current_hp = member.get("current_health") or 0
         max_hp = member.get("max_health") or 100
-
         new_hp = max(0, current_hp - data.amount)
-
-        # 4. Periksa eliminasi
         eliminated = new_hp <= 0
 
         update_data = {
             "current_health": new_hp,
             "is_eliminated": eliminated
         }
-
         if eliminated:
             update_data["player_status"] = "eliminated"
 
-        # 5. Simpan perubahan ke database
         update_response = (
             supabase.table("match_players")
             .update(update_data)
@@ -337,6 +338,29 @@ def update_player_health(match_id: str, data: HealthUpdate):
 
         if not update_response.data:
             raise Exception("Gagal memperbarui Health Point")
+
+        if record_event:
+            try:
+                desc = (
+                    f"{target_name} tereliminasi (0/{max_hp} HP)"
+                    if eliminated
+                    else f"{target_name} menerima {data.amount} damage ({new_hp}/{max_hp} HP)"
+                )
+                supabase.table("game_events").insert({
+                    "match_id": match_id,
+                    "actor_player_id": data.player_id,
+                    "event_type": "player_eliminated" if eliminated else "player_damage",
+                    "description": desc,
+                    "event_data": {
+                        "action": data.action,
+                        "amount": data.amount,
+                        "current_health": new_hp,
+                        "max_health": max_hp,
+                        "is_eliminated": eliminated
+                    }
+                }).execute()
+            except Exception as event_error:
+                print("HEALTH EVENT ERROR:", repr(event_error))
 
         return {
             "success": True,
@@ -350,12 +374,8 @@ def update_player_health(match_id: str, data: HealthUpdate):
 
     except HTTPException:
         raise
-
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=str(error)
-        )
+        raise HTTPException(status_code=500, detail=str(error))
 
 
 async def heal_player(match_id: str, data: PlayerHealRequest):
@@ -365,6 +385,7 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
     atau mode standar 5 detik timer.
     """
     try:
+        player_name = _get_player_display_name(data.player_id)
         match_response = (
             supabase.table("matches")
             .select("id, status")
@@ -451,12 +472,13 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                 raise HTTPException(status_code=409, detail="Gagal menyelesaikan healing")
 
             healed_amount = new_hp - current_hp
+            player_name = _get_player_display_name(data.player_id)
             try:
                 supabase.table("game_events").insert({
                     "match_id": match_id,
                     "actor_player_id": data.player_id,
                     "event_type": "player_heal",
-                    "description": f"Pemain memulihkan {healed_amount} HP di base {player_team}",
+                    "description": f"{player_name} memulihkan {healed_amount} HP di base {player_team}",
                     "event_data": {
                         "station_code": station_code,
                         "team_code": player_team,
@@ -528,7 +550,7 @@ async def heal_player(match_id: str, data: PlayerHealRequest):
                     "match_id": match_id,
                     "actor_player_id": data.player_id,
                     "event_type": "player_heal",
-                    "description": f"Pemain berhasil memulihkan {healed_amount} HP",
+                    "description": f"{player_name} berhasil memulihkan {healed_amount} HP",
                     "event_data": {"healed_amount": healed_amount, "current_health": new_hp}
                 }).execute()
             except Exception:
@@ -689,10 +711,10 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
     )
     for row in names_response.data or []:
       names[row["id"]] = (
-          row.get("full_name") or row.get("username") or "Pemain"
-      )
-    player_name = names.get(data.player_id, "Pemain")
-    target_name = names.get(target_player_id, "Target")
+          row.get("full_name") or row.get("username") or ""
+      ).strip()
+    player_name = names.get(data.player_id) or _get_player_display_name(data.player_id)
+    target_name = names.get(target_player_id) or _get_player_display_name(target_player_id)
 
     # Kurangi HP target (Ghost Mode & eliminasi ditangani update_player_health)
     health_result = update_player_health(
@@ -700,6 +722,7 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
         HealthUpdate(
             player_id=target_player_id, action="damage", amount=weapon_damage
         ),
+        record_event=False,
     )
     blocked = bool(health_result.get("blocked_by_ghost_mode"))
     damage_applied = 0 if blocked else weapon_damage
@@ -729,7 +752,21 @@ def shoot_player(match_id: str, data: PlayerShootRequest):
         })
         .execute()
     )
-
+    if health_result.get("is_eliminated"):
+      try:
+        supabase.table("game_events").insert({
+            "match_id": match_id,
+            "actor_player_id": data.player_id,
+            "target_player_id": target_player_id,
+            "event_type": "player_eliminated",
+            "description": f"{target_name} tereliminasi oleh {player_name}",
+            "event_data": {
+                "eliminated_player_id": target_player_id,
+                "killer_player_id": data.player_id,
+            },
+        }).execute()
+      except Exception as elim_err:
+        print("ELIMINATION EVENT ERROR:", repr(elim_err))
     return {
         "success": True,
         "message": (
@@ -798,11 +835,12 @@ def start_base_shutdown(match_id: str, data: BaseShutdownRequest):
         if member.get("is_eliminated") or member.get("player_status") == "eliminated" or (member.get("current_health") or 0) <= 0:
             raise HTTPException(status_code=400, detail="Pemain tereliminasi tidak dapat melakukan shutdown")
 
+        player_name = _get_player_display_name(data.player_id)
         event = supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
             "event_type": "base_shutdown_started",
-            "description": f"Tim {attacker} memulai proses shutdown Base {defender}",
+            "description": f"{player_name} (Tim {attacker}) memulai proses shutdown Base {defender}",
             "event_data": {
                 "station_code": station_code,
                 "attacker_team_code": attacker,
@@ -884,11 +922,12 @@ def complete_base_shutdown(match_id: str, data: BaseShutdownRequest):
         if not update.data:
             raise HTTPException(status_code=409, detail="Pertandingan sudah diselesaikan oleh proses lain")
 
+        player_name = _get_player_display_name(data.player_id)
         supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
             "event_type": "base_shutdown_success",
-            "description": f"Tim {attacker} berhasil menonaktifkan base {defender} dan memenangkan pertandingan",
+            "description": f"{player_name} (Tim {attacker}) berhasil menonaktifkan base {defender} dan memenangkan pertandingan",
             "event_data": {"station_code": station_code, "attacker_team_code": attacker, "defender_team_code": defender}
         }).execute()
 
@@ -969,11 +1008,12 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
         if not update_response.data:
             raise HTTPException(status_code=500, detail="Gagal mengaktifkan Ghost Mode")
 
+        player_name = _get_player_display_name(data.player_id)
         supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
             "event_type": "ghost_mode_activated",
-            "description": f"Pemain mengaktifkan Ghost Mode selama {duration} detik",
+            "description": f"{player_name} mengaktifkan Ghost Mode selama {duration} detik",
             "event_data": {"station_code": station_code, "duration_seconds": duration, "ghost_mode_until": expires_at.isoformat()}
         }).execute()
 
@@ -1083,11 +1123,12 @@ def scan_weapon_upgrade_qr(match_id: str, data: WeaponUpgradeScanRequest):
         if not update_response.data:
             raise HTTPException(status_code=500, detail="Gagal menyimpan level senjata")
 
+        player_name = _get_player_display_name(data.player_id)
         supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
             "event_type": "weapon_upgrade",
-            "description": f"Pemain upgrade senjata ke Level {new_level} melalui {station.get('station_name') or station_code}",
+            "description": f"{player_name} upgrade senjata ke Level {new_level} melalui {station.get('station_name') or station_code}",
             "event_data": {
                 "station_code": station_code,
                 "station_name": station.get("station_name"),
@@ -1130,11 +1171,12 @@ def admin_update_weapon_level(match_id: str, data: WeaponLevelUpdate):
             raise HTTPException(status_code=404, detail="Pemain tidak ditemukan dalam pertandingan")
 
         damage = WEAPON_DAMAGE_BY_LEVEL[data.weapon_level]
+        player_name = _get_player_display_name(data.player_id)
         supabase.table("game_events").insert({
             "match_id": match_id,
             "actor_player_id": data.player_id,
             "event_type": "weapon_upgrade",
-            "description": f"Level senjata pemain ditetapkan ke Level {data.weapon_level}",
+            "description": f"{player_name} mendapatkan penetapan level senjata ke Level {data.weapon_level}",
             "event_data": {"weapon_level": data.weapon_level, "damage": damage}
         }).execute()
         return {
@@ -1187,29 +1229,85 @@ def get_match_timer(match_id: str):
 # MATCH EVENTS & ANALYTICS
 # ==========================================
 
-def get_match_events(match_id: str, limit: int = 50):
-    """Ambil riwayat event pertandingan, terbaru lebih dahulu."""
+def get_match_events(match_id: str, limit: int = 2000):
+    """Ambil seluruh riwayat aktivitas pertandingan (kecuali log GPS) + 1 titik GPS terbaru per pemain untuk peta."""
     try:
-        safe_limit = max(1, min(int(limit), 500))
-        response = (
+        import re
+        safe_limit = max(1, min(int(limit), 5000))
+
+        # 1. Ambil SEMUA event non-GPS agar tidak pernah hilang/tergeser oleh spam GPS
+        non_gps_res = (
             supabase.table("game_events")
             .select("*")
             .eq("match_id", match_id)
+            .neq("event_type", "player_movement")
+            .order("created_at", desc=True)
             .limit(safe_limit)
             .execute()
         )
+        non_gps_events = non_gps_res.data or []
 
-        events = response.data or []
-        events = sorted(
-            events,
-            key=lambda item: str(item.get("created_at") or ""),
-            reverse=True
+        # 2. Ambil peta nama pemain agar tidak ada teks "Pemain" yang lolos & spasi rapi
+        player_ids = list({
+            pid
+            for ev in non_gps_events
+            for pid in (ev.get("actor_player_id"), ev.get("target_player_id"))
+            if pid
+        })
+        name_map = {}
+        if player_ids:
+            players_res = (
+                supabase.table("players")
+                .select("id, full_name, username, player_number")
+                .in_("id", player_ids)
+                .execute()
+            )
+            for p in (players_res.data or []):
+                name_map[p["id"]] = (
+                    p.get("full_name")
+                    or p.get("username")
+                    or f"Player #{p.get('player_number', '-')}"
+                ).strip()
+
+        for ev in non_gps_events:
+            actor_name = name_map.get(ev.get("actor_player_id"))
+            desc = str(ev.get("description") or "").strip()
+            if actor_name and desc:
+                if desc.lower().startswith("pemain "):
+                    desc = f"{actor_name} {desc[7:].lstrip()}"
+                elif re.search(r"\bpemain\b", desc, flags=re.IGNORECASE):
+                    desc = re.sub(r"\bpemain\b", actor_name, desc, flags=re.IGNORECASE)
+
+                # Pastikan setelah nama player selalu ada tepat 1 spasi
+                if desc.startswith(actor_name) and len(desc) > len(actor_name):
+                    rest = desc[len(actor_name):]
+                    desc = f"{actor_name} {rest.lstrip()}"
+
+                ev["description"] = desc
+
+        # 3. Ambil 1 titik GPS terakhir per pemain khusus untuk plotting Live Field Map
+        gps_res = (
+            supabase.table("game_events")
+            .select("*")
+            .eq("match_id", match_id)
+            .eq("event_type", "player_movement")
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
         )
+        latest_gps_by_player = {}
+        for ev in (gps_res.data or []):
+            pid = ev.get("actor_player_id")
+            if pid and pid not in latest_gps_by_player:
+                latest_gps_by_player[pid] = ev
+
+        combined_events = non_gps_events + list(latest_gps_by_player.values())
+
         return {
             "success": True,
             "match_id": match_id,
-            "total_events": len(events),
-            "events": events
+            "total_events": len(non_gps_events),
+            "events": combined_events
         }
     except Exception as error:
         print("GET MATCH EVENTS ERROR:", repr(error))
@@ -1220,8 +1318,21 @@ def get_match_events(match_id: str, limit: int = 50):
 
 
 def clear_match_events(match_id: str):
-    """Hapus seluruh riwayat event untuk satu pertandingan."""
+    """Hapus riwayat event hanya jika pertandingan sudah selesai."""
     try:
+        match_res = (
+            supabase.table("matches")
+            .select("status")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+        if match_res.data and match_res.data[0].get("status") != "completed":
+            raise HTTPException(
+                status_code=400,
+                detail="Event log tidak dapat dihapus sebelum pertandingan berakhir"
+            )
+
         response = (
             supabase.table("game_events")
             .delete()
@@ -1235,14 +1346,14 @@ def clear_match_events(match_id: str):
             "match_id": match_id,
             "deleted_count": len(deleted_events)
         }
+    except HTTPException:
+        raise
     except Exception as error:
         print("CLEAR MATCH EVENTS ERROR:", repr(error))
         raise HTTPException(
             status_code=500,
             detail="Gagal menghapus event pertandingan"
         )
-
-
 
 def get_match_analytics(match_id: str):
     """Mengambil statistik setiap pemain untuk Match History Dashboard."""

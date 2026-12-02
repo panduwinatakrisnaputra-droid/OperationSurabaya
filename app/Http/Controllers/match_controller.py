@@ -3,7 +3,28 @@ from fastapi import HTTPException
 from config.database import supabase
 from app.Models.match import TeamSelection, LeaveTeamRequest
 
-
+def _get_player_display_name(player_id: str) -> str:
+    if not player_id:
+        return "Unknown Player"
+    try:
+        res = (
+            supabase.table("players")
+            .select("full_name, username, player_number")
+            .eq("id", player_id)
+            .limit(1)
+            .execute()
+        )
+        if res.data:
+            row = res.data[0]
+            name = (row.get("full_name") or row.get("username") or "").strip()
+            if name:
+                return name
+            if row.get("player_number") is not None:
+                return f"Player #{row['player_number']}"
+    except Exception:
+        pass
+    return "Unknown Player"
+    
 def get_match_history():
     """Mengambil riwayat pertandingan dari database yang sudah ada."""
     try:
@@ -180,6 +201,25 @@ def select_team(match_id: str, selection: TeamSelection):
             if "tidak ditemukan" in message.lower(): raise HTTPException(404, "Pertandingan tidak ditemukan")
             raise
         result = supabase.table("match_players").select("*").eq("match_id",match_id).eq("player_id",selection.player_id).limit(1).execute()
+        player_row = player_res.data[0]
+        player_name = (
+            player_row.get("full_name")
+            or player_row.get("username")
+            or f"Player #{player_row.get('player_number', '-')}"
+        ).strip()
+        try:
+            supabase.table("game_events").insert({
+                "match_id": match_id,
+                "actor_player_id": selection.player_id,
+                "event_type": "player_joined",
+                "description": f"{player_name} bergabung ke {team['team_name']}",
+                "event_data": {
+                    "team_code": team.get("team_code"),
+                    "team_name": team.get("team_name")
+                }
+            }).execute()
+        except Exception as event_error:
+            print("JOIN EVENT ERROR:", repr(event_error))
         return {"success":True,"message":f"Berhasil bergabung ke {team['team_name']}","match_id":match_id,"player":player_res.data[0],"team":team,"data":result.data}
     except HTTPException: raise
     except Exception as error: raise HTTPException(status_code=500, detail=str(error))
@@ -230,6 +270,18 @@ def leave_team(match_id: str, data: LeaveTeamRequest):
                 status_code=404,
                 detail="Pemain tidak ditemukan dalam tim"
             )
+
+        player_name = _get_player_display_name(data.player_id)
+        try:
+            supabase.table("game_events").insert({
+                "match_id": match_id,
+                "actor_player_id": data.player_id,
+                "event_type": "player_left",
+                "description": f"{player_name} keluar dari tim",
+                "event_data": {}
+            }).execute()
+        except Exception as event_error:
+            print("LEAVE EVENT ERROR:", repr(event_error))
 
         return {
             "success": True,
@@ -355,7 +407,16 @@ def admin_start_match(match_id: str):
                 status_code=409,
                 detail="Status pertandingan berubah. Silakan muat ulang."
             )
-
+        try:
+            match_label = (match.get("match_name") or "").strip()
+            supabase.table("game_events").insert({
+                "match_id": match_id,
+                "event_type": "match_started",
+                "description": f"Pertandingan {match_label} dimulai ({total_players} player)".replace("  ", " ").strip(),
+                "event_data": {"total_players": total_players}
+            }).execute()
+        except Exception as event_error:
+            print("START MATCH EVENT ERROR:", repr(event_error))
         return {
             "success": True,
             "message": "Pertandingan berhasil dimulai",
@@ -418,7 +479,16 @@ def admin_end_match(match_id: str):
                 status_code=409,
                 detail="Status pertandingan berubah. Silakan muat ulang."
             )
-
+        try:
+            match_label = (match.get("match_name") or "").strip()
+            supabase.table("game_events").insert({
+                "match_id": match_id,
+                "event_type": "match_ended",
+                "description": f"Pertandingan {match_label} telah berakhir".replace("  ", " ").strip(),
+                "event_data": {}
+            }).execute()
+        except Exception as event_error:
+            print("END MATCH EVENT ERROR:", repr(event_error))
         return {
             "success": True,
             "message": "Pertandingan berhasil diakhiri",

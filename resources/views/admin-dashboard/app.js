@@ -1,5 +1,6 @@
-const API_BASE = 'http://127.0.0.1:8000';
+const API_BASE = window.location.origin;
 const WS_BASE = API_BASE.replace(/^http/, 'ws');
+window.OPS_API_BASE = API_BASE;
 
 const start = document.getElementById('startBtn');
 const stop = document.getElementById('stopBtn');
@@ -20,6 +21,8 @@ const LEGACY_BASE_COORDS = { RED: [-7.2758, 112.7940], BLUE: [-7.2758, 112.7958]
 let tacticalMap = null;
 let playerMarkersLayer = null;
 let baseMarkersLayer = null;
+let hasAutoZoomedFirstGps = false;
+let firstGpsCoords = null;
 
 // ==============================
 // INITIALIZE TACTICAL MAP
@@ -40,16 +43,6 @@ function initTacticalMap() {
         attribution: '&copy; OpenStreetMap'
     }).addTo(tacticalMap);
 
-    // Batas Zona Arena
-    L.circle(ARENA_CENTER, {
-        radius: 150,
-        color: '#a3e635',
-        weight: 1,
-        dashArray: '4 4',
-        fillColor: '#a3e635',
-        fillOpacity: 0.04
-    }).addTo(tacticalMap);
-
     baseMarkersLayer = L.layerGroup().addTo(tacticalMap);
     playerMarkersLayer = L.layerGroup().addTo(tacticalMap);
 
@@ -61,7 +54,11 @@ function initTacticalMap() {
 if (recenterMapBtn) {
     recenterMapBtn.addEventListener('click', () => {
         if (!tacticalMap) return;
-        tacticalMap.setView(ARENA_CENTER, 17);
+        if (firstGpsCoords) {
+            tacticalMap.setView(firstGpsCoords, 18);
+        } else {
+            tacticalMap.setView(ARENA_CENTER, 17);
+        }
         tacticalMap.invalidateSize();
     });
 }
@@ -229,6 +226,10 @@ async function enterMatchWorkspace(match, targetSubView = 'overview') {
         await openPostMatchSummary(match);
         return;
     }
+    if (selectedMatchId !== match.id) {
+        hasAutoZoomedFirstGps = false;
+        firstGpsCoords = null;
+    }
     selectedMatchId = match.id;
     currentMatch = match;
     setSubMenuLocked(false);
@@ -236,8 +237,29 @@ async function enterMatchWorkspace(match, targetSubView = 'overview') {
     await refreshDashboard();
 }
 
+function syncMatchCommsContext(match, teams = []) {
+    const ctx = match && match.id
+        ? {
+            room_code: match.room_code || match.id,
+            match_id: match.id,
+            match_name: match.match_name || match.id,
+            teams: (teams || []).map(t => ({
+                team_code: t.team_code,
+                team_name: t.team_name,
+                capacity: t.capacity || 10
+            }))
+        }
+        : null;
+
+    window.activeMatchCommsContext = ctx;
+    window.dispatchEvent(new CustomEvent('ops-match-comms-sync', { detail: ctx }));
+}
+
 function exitToMatchBrowse() {
     selectedMatchId = null;
+    hasAutoZoomedFirstGps = false;
+    firstGpsCoords = null;
+    syncMatchCommsContext(null);
     setSubMenuLocked(true);
     switchAdminMenu('browse');
 }
@@ -477,6 +499,7 @@ async function openPostMatchSummary(match) {
 
     // Kunci Overview dan Camera, serta hentikan stream kamera aktif
     selectedMatchId = null;
+    syncMatchCommsContext(null);
     currentMatch = { ...match, status: 'completed' };
     setSubMenuLocked(true);
 
@@ -726,19 +749,36 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
     const analyticsMap = new Map(analyticsPlayers.map(p => [p.player_id, p]));
 
     const gpsMap = new Map();
+    let earliestGpsEvent = null;
+
     for (const ev of events) {
-        if (ev.event_type === 'player_movement' && ev.actor_player_id && !gpsMap.has(ev.actor_player_id)) {
+        if (ev.event_type === 'player_movement' && ev.actor_player_id) {
             const ed = ev.event_data || {};
             const lat = Number(ed.lat ?? ed.latitude);
             const lng = Number(ed.lng ?? ed.longitude);
             if (!Number.isNaN(lat) && !Number.isNaN(lng) && lat !== 0 && lng !== 0) {
-                gpsMap.set(ev.actor_player_id, { lat, lng });
+                if (!gpsMap.has(ev.actor_player_id)) {
+                    gpsMap.set(ev.actor_player_id, { lat, lng });
+                }
+                if (
+                    !earliestGpsEvent ||
+                    new Date(ev.created_at || 0).getTime() < new Date(earliestGpsEvent.created_at || 0).getTime()
+                ) {
+                    earliestGpsEvent = { lat, lng, created_at: ev.created_at };
+                }
             }
         }
     }
 
     if (tacticalMap && playerMarkersLayer) {
         tacticalMap.invalidateSize();
+
+        if (!hasAutoZoomedFirstGps && earliestGpsEvent) {
+            hasAutoZoomedFirstGps = true;
+            firstGpsCoords = [earliestGpsEvent.lat, earliestGpsEvent.lng];
+            tacticalMap.setView(firstGpsCoords, 18);
+        }
+
         playerMarkersLayer.clearLayers();
         if (baseMarkersLayer) {
             baseMarkersLayer.clearLayers();
@@ -880,13 +920,38 @@ function renderMatch(match) {
 // ==============================
 // EVENT LOG
 // ==============================
+function formatEventLogMessage(event, playerNameMap = new Map()) {
+    const actorName = (playerNameMap.get(event.actor_player_id) || '').trim();
+    const targetName = (playerNameMap.get(event.target_player_id) || '').trim();
+    let text = String(event.description || event.event_type || 'Aktivitas pertandingan').trim();
 
-function renderEventLog(events = []) {
+    if (actorName) {
+        if (/^pemain\b/i.test(text)) {
+            text = text.replace(/^pemain\b\s*/i, `${actorName} `);
+        } else if (/\bpemain\b/i.test(text)) {
+            text = text.replace(/\bpemain\b/gi, actorName);
+        }
+
+        // Pastikan setelah nama player di awal kalimat selalu ada tepat 1 spasi
+        if (text.startsWith(actorName) && text.length > actorName.length) {
+            const afterName = text.slice(actorName.length);
+            text = `${actorName} ${afterName.trimStart()}`;
+        }
+    }
+
+    if (targetName && /\btarget\b/i.test(text)) {
+        text = text.replace(/\btarget\b/gi, targetName);
+    }
+
+    return text;
+}
+
+function renderEventLog(events = [], playerNameMap = new Map()) {
     const container = document.getElementById('logList');
     const emptyEl = document.getElementById('logEmpty');
     const countTag = document.getElementById('eventCountTag');
 
-    // Saring event GPS agar tidak memenuhi Event Log, tapi tetap dipakai oleh peta & jarak
+    // Semua aktivitas masuk kecuali GPS (player_movement)
     const filteredEvents = (events || []).filter(
         event => event.event_type !== 'player_movement'
     );
@@ -921,9 +986,7 @@ function renderEventLog(events = []) {
         timestamp.textContent = time;
 
         const message = document.createElement('span');
-        message.textContent = event.description
-            || event.event_type
-            || 'Aktivitas pertandingan';
+        message.textContent = formatEventLogMessage(event, playerNameMap);
 
         item.append(timestamp, message);
         container.appendChild(item);
@@ -1086,12 +1149,12 @@ async function refreshDashboard() {
             || currentData
             || null;
 
-        if (activeMatch && activeMatch.id) {
-            const [lobbyResult, healthResult, eventResult] = await Promise.all([
-                api(`/api/matches/${activeMatch.id}/lobby`),
-                api(`/api/matches/${activeMatch.id}/health`),
-                api(`/api/matches/${activeMatch.id}/events`)
-            ]);
+            if (activeMatch && activeMatch.id) {
+                const [lobbyResult, healthResult, eventResult] = await Promise.all([
+                    api(`/api/matches/${activeMatch.id}/lobby`),
+                    api(`/api/matches/${activeMatch.id}/health`),
+                    api(`/api/matches/${activeMatch.id}/events?limit=2000`)
+                ]);
 
             const redPlayersList = lobbyResult.lobby?.red_team?.players || [];
             const bluePlayersList = lobbyResult.lobby?.blue_team?.players || [];
@@ -1117,7 +1180,28 @@ async function refreshDashboard() {
             const healthPlayers = healthResult.players || [];
             const events = eventResult.events || [];
 
-            renderEventLog(events);
+            const playerNameMap = new Map();
+            (lobbyResult.lobby?.teams || []).forEach(team => {
+                (team.players || []).forEach(entry => {
+                    const p = entry.player;
+                    if (p?.id) {
+                        playerNameMap.set(
+                            p.id,
+                            (p.full_name || p.username || `Player #${p.player_number ?? '-'}`).trim()
+                        );
+                    }
+                });
+            });
+            healthPlayers.forEach(p => {
+                if (p?.player_id) {
+                    playerNameMap.set(
+                        p.player_id,
+                        (p.full_name || p.username || `Player #${p.player_number ?? '-'}`).trim()
+                    );
+                }
+            });
+
+            renderEventLog(events, playerNameMap);
 
             const healthMap = new Map(
                 healthPlayers.map(player => [
@@ -1126,8 +1210,9 @@ async function refreshDashboard() {
                 ])
             );
 
-        const configuredTeams = lobbyResult.lobby?.teams || [];
-        renderDynamicTeams(configuredTeams, healthMap);
+            const configuredTeams = lobbyResult.lobby?.teams || [];
+            syncMatchCommsContext(activeMatch, configuredTeams);
+            renderDynamicTeams(configuredTeams, healthMap);
 
             try {
                 const analyticsResult = await api(
@@ -1387,6 +1472,7 @@ function syncCameraDropdownState() {
 
 function switchAdminMenu(mode) {
     activeViewMode = mode;
+    document.body.classList.remove('view-browse', 'view-summary', 'view-overview', 'view-camera');
 
     const navBrowse = document.getElementById('navBrowse');
     const navOverview = document.getElementById('navOverview');
@@ -1398,14 +1484,17 @@ function switchAdminMenu(mode) {
     const overviewEl = document.getElementById('overview');
     const lowerGridEl = document.querySelector('.lower-grid');
     const cameraViewEl = document.getElementById('cameraView');
+    const commsHostEl = document.getElementById('commsHostSection');
 
     [navBrowse, navOverview, navCamera].forEach(el => {
         if (el) el.classList.remove('active');
     });
 
     if (mode === 'summary') {
+        document.body.classList.add('view-summary');
         if (browseViewEl) browseViewEl.style.display = 'none';
         if (matchWorkspaceEl) matchWorkspaceEl.style.display = 'none';
+        if (commsHostEl) commsHostEl.style.display = 'none';
         if (summaryViewEl) summaryViewEl.style.display = 'block';
         return;
     }
@@ -1414,9 +1503,11 @@ function switchAdminMenu(mode) {
 
     if (mode === 'browse' || !selectedMatchId) {
         activeViewMode = 'browse';
+        document.body.classList.add('view-browse');
         if (navBrowse) navBrowse.classList.add('active');
         if (browseViewEl) browseViewEl.style.display = 'block';
         if (matchWorkspaceEl) matchWorkspaceEl.style.display = 'none';
+        if (commsHostEl) commsHostEl.style.display = 'none';
         return;
     }
 
@@ -1424,15 +1515,19 @@ function switchAdminMenu(mode) {
     if (matchWorkspaceEl) matchWorkspaceEl.style.display = 'block';
 
     if (mode === 'camera') {
+        document.body.classList.add('view-camera');
         if (navCamera) navCamera.classList.add('active');
         if (overviewEl) overviewEl.style.display = 'none';
         if (lowerGridEl) lowerGridEl.style.display = 'none';
+        if (commsHostEl) commsHostEl.style.display = 'none';
         if (cameraViewEl) cameraViewEl.style.display = 'block';
     } else {
+        document.body.classList.add('view-overview');
         if (navOverview) navOverview.classList.add('active');
 
         if (overviewEl) overviewEl.style.display = '';
         if (lowerGridEl) lowerGridEl.style.display = '';
+        if (commsHostEl) commsHostEl.style.display = '';
         if (cameraViewEl) cameraViewEl.style.display = 'none';
 
         if (tacticalMap) {
@@ -1755,11 +1850,157 @@ function initNavigationAndCameraMenu() {
 }
 
 // ==============================
+// OVERVIEW CAROUSEL & SCROLL MODE SWITCHER
+// ==============================
+
+const OVERVIEW_MODE_STORAGE_KEY = 'op_sby_overview_view_mode';
+let overviewLayoutMode = 'carousel'; // 'carousel' | 'scroll'
+let currentOverviewSlide = 0;
+const TOTAL_OVERVIEW_SLIDES = 4;
+
+function updateOverviewCarouselUI() {
+    const deckEl = document.getElementById('overview');
+    const trackEl = document.getElementById('overviewTrack');
+    const stepEl = document.getElementById('overviewStepIndicator');
+    const prevBtn = document.getElementById('overviewPrevBtn');
+    const nextBtn = document.getElementById('overviewNextBtn');
+    const btnCarousel = document.getElementById('btnModeCarousel');
+    const btnScroll = document.getElementById('btnModeScroll');
+    const tabBtns = document.querySelectorAll('.overview-tab-btn');
+
+    if (!deckEl || !trackEl) return;
+
+    deckEl.classList.toggle('mode-carousel', overviewLayoutMode === 'carousel');
+    deckEl.classList.toggle('mode-scroll', overviewLayoutMode === 'scroll');
+
+    if (btnCarousel) btnCarousel.classList.toggle('active', overviewLayoutMode === 'carousel');
+    if (btnScroll) btnScroll.classList.toggle('active', overviewLayoutMode === 'scroll');
+
+    tabBtns.forEach((btn, idx) => {
+        btn.classList.toggle('active', overviewLayoutMode === 'carousel' && idx === currentOverviewSlide);
+    });
+
+    if (overviewLayoutMode === 'carousel') {
+        trackEl.style.transform = `translateX(-${currentOverviewSlide * 100}%)`;
+        if (stepEl) stepEl.textContent = `${currentOverviewSlide + 1} / ${TOTAL_OVERVIEW_SLIDES}`;
+        if (prevBtn) prevBtn.disabled = currentOverviewSlide === 0;
+        if (nextBtn) nextBtn.disabled = currentOverviewSlide === TOTAL_OVERVIEW_SLIDES - 1;
+    } else {
+        trackEl.style.transform = 'none';
+    }
+
+    if ((currentOverviewSlide === 1 || overviewLayoutMode === 'scroll') && tacticalMap) {
+        setTimeout(() => tacticalMap.invalidateSize(), 360);
+    }
+}
+
+function goToOverviewSlide(index) {
+    const clamped = Math.max(0, Math.min(TOTAL_OVERVIEW_SLIDES - 1, index));
+    currentOverviewSlide = clamped;
+    updateOverviewCarouselUI();
+
+    const activePanel = document.querySelector(`.overview-slide[data-slide-panel="${clamped}"]`);
+    if (activePanel && overviewLayoutMode === 'carousel') {
+        activePanel.scrollTop = 0;
+    }
+}
+
+function setOverviewLayoutMode(mode) {
+    overviewLayoutMode = mode === 'scroll' ? 'scroll' : 'carousel';
+    try {
+        localStorage.setItem(OVERVIEW_MODE_STORAGE_KEY, overviewLayoutMode);
+    } catch (_) {}
+    updateOverviewCarouselUI();
+}
+
+function initOverviewCarouselAndMode() {
+    try {
+        const saved = localStorage.getItem(OVERVIEW_MODE_STORAGE_KEY);
+        if (saved === 'carousel' || saved === 'scroll') {
+            overviewLayoutMode = saved;
+        }
+    } catch (_) {}
+
+    const prevBtn = document.getElementById('overviewPrevBtn');
+    const nextBtn = document.getElementById('overviewNextBtn');
+    const btnCarousel = document.getElementById('btnModeCarousel');
+    const btnScroll = document.getElementById('btnModeScroll');
+    const viewportEl = document.getElementById('overviewViewport');
+
+    if (prevBtn) {
+        prevBtn.addEventListener('click', () => goToOverviewSlide(currentOverviewSlide - 1));
+    }
+    if (nextBtn) {
+        nextBtn.addEventListener('click', () => goToOverviewSlide(currentOverviewSlide + 1));
+    }
+    if (btnCarousel) {
+        btnCarousel.addEventListener('click', () => setOverviewLayoutMode('carousel'));
+    }
+    if (btnScroll) {
+        btnScroll.addEventListener('click', () => setOverviewLayoutMode('scroll'));
+    }
+
+    document.querySelectorAll('.overview-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-slide-idx') || 0);
+            if (overviewLayoutMode === 'carousel') {
+                goToOverviewSlide(idx);
+            } else {
+                const targetSlide = document.querySelector(`.overview-slide[data-slide-panel="${idx}"]`);
+                if (targetSlide) {
+                    targetSlide.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+        });
+    });
+
+    // Navigasi tombol panah keyboard (Kiri / Kanan) saat mode Carousel aktif
+    document.addEventListener('keydown', (e) => {
+        if (activeViewMode !== 'overview' || overviewLayoutMode !== 'carousel') return;
+        const tag = (e.target?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+        if (e.key === 'ArrowLeft') {
+            goToOverviewSlide(currentOverviewSlide - 1);
+        } else if (e.key === 'ArrowRight') {
+            goToOverviewSlide(currentOverviewSlide + 1);
+        }
+    });
+
+    // Gestur swipe sentuh / trackpad (diabaikan jika menggeser di atas area peta Leaflet)
+    if (viewportEl) {
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let ignoreSwipe = false;
+
+        viewportEl.addEventListener('touchstart', (e) => {
+            if (overviewLayoutMode !== 'carousel') return;
+            ignoreSwipe = Boolean(e.target.closest('#tacticalMap'));
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }, { passive: true });
+
+        viewportEl.addEventListener('touchend', (e) => {
+            if (overviewLayoutMode !== 'carousel' || ignoreSwipe) return;
+            const dx = e.changedTouches[0].clientX - touchStartX;
+            const dy = e.changedTouches[0].clientY - touchStartY;
+            if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                if (dx < 0) goToOverviewSlide(currentOverviewSlide + 1);
+                else goToOverviewSlide(currentOverviewSlide - 1);
+            }
+        }, { passive: true });
+    }
+
+    updateOverviewCarouselUI();
+}
+
+// ==============================
 // INITIALIZE
 // ==============================
 
 initTacticalMap();
 initNavigationAndCameraMenu();
+initOverviewCarouselAndMode();
 switchAdminMenu('browse');
 refreshDashboard();
 
