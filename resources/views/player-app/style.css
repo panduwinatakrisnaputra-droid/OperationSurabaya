@@ -1963,3 +1963,66 @@
   0%, 20% { transform: rotate(0deg); }
   70%, 100% { transform: rotate(90deg); }
 }
+
+
+/* ==========================================================
+   MODAL SCAN QR (Weapon Upgrade, Ghost/Rover, Scan Base, Base Shutdown)
+   Landscape: kamera di KIRI, info + tombol di KANAN, tanpa scroll ke bawah.
+   Portrait tetap tersusun ke bawah seperti semula.
+   ========================================================== */
+@media (orientation: landscape) {
+  .weapon-qr-modal {
+    align-items: center !important;
+    overflow: hidden !important;
+    padding: 8px !important;
+  }
+  .weapon-qr-modal .weapon-qr-dialog {
+    --qr-size: calc(100vh - 124px);
+    --qr-size: calc(100dvh - 124px);
+    --qr-size: min(46vw, calc(100dvh - 124px));
+
+    width: min(100%, 900px) !important;
+    max-width: none !important;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    display: grid !important;
+    grid-template-columns: var(--qr-size) minmax(0, 1fr);
+    grid-template-rows: repeat(9, min-content) 1fr;
+    column-gap: 14px;
+    row-gap: 0;
+    align-items: start;
+    overflow-y: auto;            /* jaring pengaman saja; normalnya tidak perlu scroll */
+  }
+
+  /* Kolom kanan: semua isi biasa */
+  .weapon-qr-modal .weapon-qr-dialog > * { grid-column: 2; min-width: 0; }
+
+  /* Kolom kiri: kamera + baris zoom/flip di bawahnya */
+  .weapon-qr-modal .weapon-qr-dialog > [id$="Reader"] {
+    grid-column: 1;
+    grid-row: 1 / span 10;
+    width: var(--qr-size) !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+  }
+  .weapon-qr-modal .weapon-qr-dialog > .qr-zoom {
+    grid-column: 1;
+    width: var(--qr-size);
+    margin: 6px 0 0;
+  }
+
+  /* Rapatkan isi kolom kanan agar muat di layar pendek */
+  .weapon-qr-head h2 { font-size: 19px; margin: 2px 0 0; }
+  .weapon-qr-close { width: 32px; height: 32px; font-size: 22px; }
+  .weapon-qr-help { margin: 6px 0; font-size: 11px; line-height: 1.4; }
+  .weapon-qr-divider { display: none; }
+  .weapon-qr-file-label { margin: 6px 0 4px; font-size: 10px; }
+  .weapon-qr-dialog input[type=file] { padding: 6px; }
+  .weapon-qr-modal-status { margin: 6px 0; min-height: 0; line-height: 1.4; }
+  .weapon-qr-cancel { padding: 9px; }
+  .base-attack-panel { margin: 4px 0 !important; padding: 8px 10px !important; gap: 4px !important; }
+  .base-attack-button { padding: 8px !important; }
+  .base-shutdown-countdown { font-size: 26px; padding: 4px; }
+}
