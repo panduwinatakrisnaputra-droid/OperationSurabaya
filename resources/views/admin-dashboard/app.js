@@ -1177,11 +1177,12 @@ function renderEventLog(events = [], playerNameMap = new Map()) {
             })
             : '--:--:--';
 
-        const timestamp = document.createElement('small');
-        timestamp.textContent = time;
-
-        const message = document.createElement('span');
-        message.textContent = formatEventLogMessage(event, playerNameMap);
+            const timestamp = document.createElement('small');
+            timestamp.textContent = time;
+    
+            const message = document.createElement('span');
+            message.style.marginLeft = '8px';
+            message.textContent = formatEventLogMessage(event, playerNameMap);
 
         item.append(timestamp, message);
         container.appendChild(item);
