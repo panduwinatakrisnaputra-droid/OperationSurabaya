@@ -67,7 +67,7 @@ BASE_SHUTDOWN_DISABLED_MSG = (
     "Base Shutdown sudah diganti sistem Base HP. Gunakan menu 03 SCAN BASE lalu tembak "
     "base lawan sampai HP-nya 0."
 )
-TEAM_CODES = ("RED", "BLUE", "GREEN", "YELLOW")
+TEAM_CODES = ("RED", "BLUE", "GREEN", "BLACK")
 
 # POSE HEAL (konsep acak): scan QR base sendiri → server mengacak 2 gerakan → tiap gerakan:
 # animasi tutorial, bersiap 5 dtk, dinilai: butuh 6 dtk gerakan benar dalam jendela 10 dtk.

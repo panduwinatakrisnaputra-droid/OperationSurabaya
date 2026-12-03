@@ -131,7 +131,7 @@ def scan_weapon_upgrade_qr(match_id: str, data: WeaponUpgradeScanRequest):
 # Match events & analytics
 @router.get("/{match_id}/events")
 def get_match_events(match_id: str, limit: int = 50, since: str | None = None):
-    return gameplay_controller.get_match_events(match_id, limit, since=since)
+    return gameplay_controller.get_match_events(match_id, limit, since)
 
 @router.delete("/{match_id}/events")
 def clear_match_events(match_id: str):

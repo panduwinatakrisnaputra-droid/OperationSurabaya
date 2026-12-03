@@ -108,7 +108,7 @@ Pemain dapat berinteraksi dengan pos fisik di arena pertandingan menggunakan kam
 | **Weapon Upgrade** | Pos tersembunyi di arena | `OPS-WEAPON-UPGRADE:WS-001` | Upgrade level senjata dari Mk-1 (10 DMG) s/d Mk-4 (25 DMG). Tiap station hanya bisa discan 1x per pemain per match. |
 | **Ghost Mode** | Pos rahasia di arena | `OPS-GHOST-MODE:GM-001` | Pemain mendapatkan efek kebal (Immunity) dari semua tembakan selama 3 menit. 1x per match. |
 | **Rover** | Pos netral di arena | `OPS-ROVER:RV-001` | Kebal 3 menit (mekanisme Ghost Mode). Tiap station Rover hanya bisa dipakai **satu pemain** per match. Discan lewat tombol **02 GHOST / ROVER**. |
-| **Base (Heal / Tembak)** | Base masing-masing tim | `OPS-HEALING:BASE-RED` / `BLUE` / `GREEN` / `YELLOW` | Tombol **03 SCAN BASE**. Base tim sendiri → **Pose Detection for Heal** (10 gerakan, +10 HP per gerakan yang lulus, tiap gerakan 1x per match). Base lawan → **mode tembak base**: HP base 300, damage = level senjata (10/15/20/25). Base HP 0 → tim tersebut kalah; tim terakhir yang base-nya berdiri menang. |
+| **Base (Heal / Tembak)** | Base masing-masing tim | `OPS-HEALING:BASE-RED` / `BLUE` / `GREEN` / `BLACK` | Tombol **03 SCAN BASE**. Base tim sendiri → **Pose Detection for Heal** (10 gerakan, +10 HP per gerakan yang lulus, tiap gerakan 1x per match). Base lawan → **mode tembak base**: HP base 300, damage = level senjata (10/15/20/25). Base HP 0 → tim tersebut kalah; tim terakhir yang base-nya berdiri menang. |
 | ~~Base Shutdown~~ | — | `OPS-BASE-SHUTDOWN:BASE-RED` / `BASE-BLUE` | **Diganti sistem Base HP.** Tombol SHUTDOWN BASE dihapus; QR lama ini tetap bisa dipindai lewat **03 SCAN BASE** dan berfungsi sama seperti QR Base (base lawan = tembak, base sendiri = heal). Tidak ada lagi menang instan lewat countdown. |
 
 ---
@@ -191,7 +191,8 @@ Jika ingin setup ulang database dari scratch, jalankan file SQL migration beriku
 2. `ghost_mode_migration.sql` — Tabel `ghost_mode_stations` dan `ghost_mode_scans`
 3. `base_shutdown_migration.sql` — Tabel `base_shutdown_stations` dan `base_shutdowns`
 4. `healing_system_migration.sql` — Tabel `healing_stations`
-5. `pose_heal_base_rover_migration.sql` — Kolom `match_teams.base_health`, tabel `pose_heal_moves`, `heal_amount` = 10, base GREEN/YELLOW, station Rover `RV-001` (**wajib** untuk fitur Base HP, Pose Heal, dan Rover)
+5. `pose_heal_base_rover_migration.sql` — Kolom `match_teams.base_health`, tabel `pose_heal_moves`, `heal_amount` = 10, base GREEN/BLACK, station Rover `RV-001` (**wajib** untuk fitur Base HP, Pose Heal, dan Rover)
+6. `team_yellow_to_black_migration.sql` — Mengganti tim YELLOW menjadi BLACK (constraint `team_code`, data tim, base station). **Wajib** dijalankan terakhir agar tim hitam berfungsi.
 
 ### Fitur Base HP, Pose Detection for Heal, dan Rover
 Digabung dari proyek simulasi (simulasi ai).

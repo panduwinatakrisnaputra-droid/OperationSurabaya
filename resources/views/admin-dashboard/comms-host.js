@@ -70,7 +70,7 @@
     if (/\b(red|merah)\b/.test(v)) return 'merah';
     if (/\b(blue|biru)\b/.test(v)) return 'biru';
     if (/\b(green|hijau)\b/.test(v)) return 'hijau';
-    if (/\b(yellow|kuning)\b/.test(v)) return 'kuning';
+    if (/\b(black|hitam)\b/.test(v)) return 'hitam';
     return v.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
   }
   function resolveTeamKey(item) {
@@ -86,7 +86,7 @@
     ];
     for (const c of candidates) {
       const k = normalizeTeamKey(c);
-      if (['merah', 'biru', 'hijau', 'kuning'].includes(k)) return k;
+      if (['merah', 'biru', 'hijau', 'hitam'].includes(k)) return k;
     }
     for (const c of candidates) {
       const k = normalizeTeamKey(c);
@@ -111,7 +111,7 @@
     if (k === 'merah') return '#ff4d4d';
     if (k === 'biru') return '#3b9eff';
     if (k === 'hijau') return '#22c55e';
-    if (k === 'kuning') return '#000000';
+    if (k === 'hitam') return '#000000';
     return '#c7f36b';
   }
 

@@ -10,8 +10,8 @@ VALID_SLOTS = {
     "blue-2": "CAMERA 2 · BLUE TEAM",
     "green-1": "CAMERA 1 · GREEN TEAM",
     "green-2": "CAMERA 2 · GREEN TEAM",
-    "yellow-1": "CAMERA 1 · YELLOW TEAM",
-    "yellow-2": "CAMERA 2 · YELLOW TEAM",
+    "black-1": "CAMERA 1 · BLACK TEAM",
+    "black-2": "CAMERA 2 · BLACK TEAM",
 }
 
 # Struktur: rooms[match_id][slot_id] = {"referee": WebSocket | None, "admins": set[WebSocket]}

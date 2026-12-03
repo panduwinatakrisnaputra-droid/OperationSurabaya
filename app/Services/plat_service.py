@@ -14,7 +14,7 @@ PLAT_TIM_TO_TEAM_CODE = {
     "merah": "RED",
     "biru": "BLUE",
     "hijau": "GREEN",
-    "hitam": "YELLOW",  # plat hitam = tim YELLOW (tim hitam) di database
+    "hitam": "BLACK",
 }
 
 _detector = None

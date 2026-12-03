@@ -1672,8 +1672,8 @@ const CAMERA_SLOT_META = {
     'blue-2': { label: 'CAMERA 2 · BLUE TEAM', team: 'blue' },
     'green-1': { label: 'CAMERA 1 · GREEN TEAM', team: 'green' },
     'green-2': { label: 'CAMERA 2 · GREEN TEAM', team: 'green' },
-    'yellow-1': { label: 'CAMERA 1 · YELLOW TEAM', team: 'yellow' },
-    'yellow-2': { label: 'CAMERA 2 · YELLOW TEAM', team: 'yellow' }
+    'black-1': { label: 'CAMERA 1 · BLACK TEAM', team: 'black' },
+    'black-2': { label: 'CAMERA 2 · BLACK TEAM', team: 'black' }
 };
 
 // Map<slotId, { ws, pc, tileEl, videoEl, statusEl, overlayEl }>

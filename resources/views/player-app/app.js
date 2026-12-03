@@ -1070,7 +1070,7 @@ const TEAM_CATALOG = [
   { code: 'RED', color: '#EF4444' },
   { code: 'BLUE', color: '#3B82F6' },
   { code: 'GREEN', color: '#22C55E' },
-  { code: 'YELLOW', color: '#000000' }
+  { code: 'BLACK', color: '#000000' }
 ];
 let createTeamCount = 2;
 
@@ -3191,7 +3191,7 @@ async function processBaseShutdownPayload(payload) {
   const clean = String(payload || '').trim();
   if (!clean.startsWith('OPS-BASE-SHUTDOWN:')) { setBaseShutdownStatus('QR bukan QR Base Shutdown.', true); return; }
   const code = clean.slice('OPS-BASE-SHUTDOWN:'.length).trim();
-  if (!/^BASE-(RED|BLUE|GREEN|YELLOW)$/.test(code)) { setBaseShutdownStatus('Kode base tidak valid.', true); return; }
+  if (!/^BASE-(RED|BLUE|GREEN|BLACK)$/.test(code)) { setBaseShutdownStatus('Kode base tidak valid.', true); return; }
   if (baseShutdownScanner) { const sc = baseShutdownScanner; baseShutdownScanner = null; try { await sc.stop(); } catch (_) {} try { sc.clear(); } catch (_) {} }
   await finishBaseShutdown(clean);
 }
