@@ -432,7 +432,7 @@ body {
 }
 
 .map-foot b {
-    color: #d5a75a;
+    color: #000000;
     font-weight: 500;
     margin-left: 5px;
 }
@@ -597,7 +597,7 @@ body {
 .system-row em {
     font: 8px 'DM Mono';
     font-style: normal;
-    color: #d5a75a;
+    color: #000000;
     margin-left: auto;
     white-space: nowrap;
 }

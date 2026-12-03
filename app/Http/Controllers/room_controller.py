@@ -8,7 +8,7 @@ TEAM_CATALOG = [
     {"team_code":"RED", "team_name":"RED", "team_color":"#EF4444"},
     {"team_code":"BLUE", "team_name":"BLUE", "team_color":"#3B82F6"},
     {"team_code":"GREEN", "team_name":"GREEN", "team_color":"#22C55E"},
-    {"team_code":"YELLOW", "team_name":"YELLOW", "team_color":"#EAB308"},
+    {"team_code":"YELLOW", "team_name":"YELLOW", "team_color":"#000000"},
 ]
 
 def _teams_for_match(match_id):

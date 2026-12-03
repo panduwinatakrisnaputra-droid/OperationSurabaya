@@ -71,7 +71,7 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             : percentage > 50
                 ? 'var(--lime)'
                 : percentage > 20
-                    ? '#f0b84b'
+                    ? '#000000'
                     : 'var(--red)';
 
         const card = document.createElement('div');

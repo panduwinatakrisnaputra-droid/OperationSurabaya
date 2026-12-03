@@ -406,7 +406,7 @@ function renderPostMatchSummaryData(match, healthPlayers = [], analyticsPlayers 
                     ? 'var(--blue)'
                     : team.code === 'GREEN'
                         ? '#22c55e'
-                        : '#eab308';
+                        : '#000000';
 
             const card = document.createElement('div');
             card.className = `summary-team-card team-${teamLower}`;
@@ -701,7 +701,7 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             : percentage > 50
                 ? 'var(--lime)'
                 : percentage > 20
-                    ? '#f0b84b'
+                    ? '#000000'
                     : 'var(--red)';
 
         const card = document.createElement('div');
@@ -784,7 +784,7 @@ function renderTeam(containerId, countId, team, color, healthMap = new Map()) {
             margin-top:8px;
             font:10px DM Mono,monospace;
             font-weight:bold;
-            color:${eliminated ? 'var(--red)' : ghost ? '#55cdff' : healing ? '#f0b84b' : 'var(--lime)'};
+            color:${eliminated ? 'var(--red)' : ghost ? '#55cdff' : healing ? '#000000' : 'var(--lime)'};
         `;
 
         card.append(name, meta, hpInfo, hpBackground, status);
@@ -1065,9 +1065,9 @@ function renderRequireGunButton(requireGun, disabled = false) {
         toggleRequireGunBtn.style.background = 'rgba(163, 230, 53, 0.12)';
     } else {
         toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: OFF';
-        toggleRequireGunBtn.style.borderColor = '#eab308';
-        toggleRequireGunBtn.style.color = '#eab308';
-        toggleRequireGunBtn.style.background = 'rgba(234, 179, 8, 0.12)';
+        toggleRequireGunBtn.style.borderColor = '#000000';
+        toggleRequireGunBtn.style.color = '#000000';
+        toggleRequireGunBtn.style.background = 'rgba(0, 0, 0, 0.12)';
     }
 }
 

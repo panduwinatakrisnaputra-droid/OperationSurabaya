@@ -616,7 +616,7 @@
 }
 
 .face-status-badge.scanning {
-  color: #ffaa00;
+  color: #000000;
 }
 
 .face-instruction {
@@ -1383,13 +1383,13 @@
   border: 0 !important; padding: 0; background: none;
 }
 #gameplayPanel .hud-status-pill .camera-status::before {
-  content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, #ffd24a);
+  content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, #000000);
 }
 #gameplayPanel .hud-status-pill .camera-status::after {
   content: attr(data-label); font: 10px/1 'DM Mono', monospace; letter-spacing: .5px; color: #d9e6dc;
 }
 #gameplayPanel .hud-status-pill .camera-status[data-state="ok"]   { --dot: #00ff88; }
-#gameplayPanel .hud-status-pill .camera-status[data-state="warn"] { --dot: #ffd24a; }
+#gameplayPanel .hud-status-pill .camera-status[data-state="warn"] { --dot: #000000; }
 #gameplayPanel .hud-status-pill .camera-status[data-state="err"]  { --dot: #ff4d4d; }
 #gameplayPanel .hud-status-pill .team-badge {
   padding: 0 0 0 8px; background: none; border: 0; border-left: 1px solid rgba(255, 255, 255, .25);
@@ -1462,7 +1462,7 @@
 .qr-zoom .qr-zoom-note { font-size: 11px; color: #c9d4de; }
 .qr-zoom .qr-zoom-unsupported {
   display: block; width: 100%; padding: 6px 9px;
-  border: 1px dashed #6b7c8c; background: rgba(255, 210, 74, .07); color: #ffd24a;
+  border: 1px dashed #6b7c8c; background: rgba(0, 0, 0, .07); color: #000000;
 }
 
 /* ===== ZOOM KAMERA TEMBAK (kiri bawah, seberang tombol FIRE) ===== */
@@ -1480,7 +1480,7 @@
 #gameplayPanel .game-zoom .qr-zoom-val { min-width: 36px; }
 #gameplayPanel .game-zoom-mode { flex: none; padding: 2px 5px; font: 700 9px 'DM Mono', monospace; letter-spacing: .5px; border: 1px solid currentColor; }
 #gameplayPanel .game-zoom[data-mode="hardware"] .game-zoom-mode { color: #00ff88; }
-#gameplayPanel .game-zoom[data-mode="digital"] .game-zoom-mode { color: #ffd24a; }
+#gameplayPanel .game-zoom[data-mode="digital"] .game-zoom-mode { color: #000000; }
 #gameplayPanel.menu-open .game-zoom { visibility: hidden; }
 #gameplayCamera { transition: transform .12s ease-out; }
 @media (max-width: 420px) {
@@ -1688,7 +1688,7 @@
 }
 .gameplay-event-item time { color: #7f91a2; font-size: 9px; }
 .gameplay-event-item.event-danger span { color: #ff777d; }
-.gameplay-event-item.event-warning span { color: #ffc45e; }
+.gameplay-event-item.event-warning span { color: #000000; }
 .gameplay-event-item.event-special span { color: #c7f36b; }
 .gameplay-event-item.event-combat span { color: #8ecbff; }
 .gameplay-event-empty { color: #7f91a2; font: 10px 'DM Mono', monospace; text-align: center; padding: 25px 8px; }
@@ -1707,8 +1707,8 @@
 .gameplay-toast.hidden { display: none !important; }
 .gameplay-toast-title { color: #c7f36b; font: 800 12px 'DM Mono', monospace; letter-spacing: .8px; }
 .gameplay-toast-message { color: #cbd5df; font-size: 12px; line-height: 1.45; }
-.gameplay-toast.toast-warning { border-color: #fbbf24; }
-.gameplay-toast.toast-warning .gameplay-toast-title { color: #fbbf24; }
+.gameplay-toast.toast-warning { border-color: #000000; }
+.gameplay-toast.toast-warning .gameplay-toast-title { color: #000000; }
 .gameplay-toast.toast-danger { border-color: #fb7185; }
 .gameplay-toast.toast-danger .gameplay-toast-title { color: #fb7185; }
 /* Full-width HUD so chat and event log sit side-by-side without covering the whole arena. */
@@ -1850,7 +1850,7 @@
 #gameplayCommsChatBox > div > span { color: #fff; }
 /* Notifikasi sistem (tanpa nama) = kuning */
 #gameplayCommsChatBox > div:not(:has(strong)) {
-  color: #ffd75e !important;
+  color: #000000 !important;
   opacity: 1 !important;
 }
 @keyframes chatLife {
@@ -1901,7 +1901,7 @@
 #gameplayEventLog .gameplay-event-item:nth-child(n+4) { display: none !important; }
 #gameplayEventLog .gameplay-event-item time { color: #9fb0bf; font-size: 11px; }
 #gameplayEventLog .event-danger  span { color: #ff777d; }
-#gameplayEventLog .event-warning span { color: #ffc45e; }
+#gameplayEventLog .event-warning span { color: #000000; }
 #gameplayEventLog .event-special span { color: #c7f36b; }
 #gameplayEventLog .event-combat  span { color: #8ecbff; }
 
@@ -2169,7 +2169,7 @@
 .base-alarm-message { margin: 4px 0 8px; color: #fde4e6; font: 12px/1.5 'DM Mono', monospace; }
 .base-alarm-hp { height: 8px; border-radius: 6px; background: rgba(255, 255, 255, .14); overflow: hidden; }
 .base-alarm-hp[hidden] { display: none; }
-.base-alarm-hp i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #fbbf24); transition: width .4s ease; }
+.base-alarm-hp i { display: block; height: 100%; background: linear-gradient(90deg, #000000, #000000); transition: width .4s ease; }
 .base-alarm-hp.low i { background: linear-gradient(90deg, #ff3b46, #ff7a7f); }
 .base-alarm-meta { display: block; margin-top: 6px; color: #f5b5b9; font: 10px 'DM Mono', monospace; letter-spacing: .5px; }
 .base-alarm-actions { display: flex; flex-direction: column; gap: 6px; }

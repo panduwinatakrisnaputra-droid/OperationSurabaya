@@ -620,7 +620,7 @@ function renderGunDetectionOverlay(detection) {
       boxEl.style.top = `${Math.max(0, Math.min(100, plateBox.y * 100))}%`;
       boxEl.style.width = `${Math.max(2, Math.min(100, plateBox.w * 100))}%`;
       boxEl.style.height = `${Math.max(2, Math.min(100, plateBox.h * 100))}%`;
-      boxEl.style.borderColor = isTeammate ? '#3b82f6' : isGhostTarget ? '#55cdff' : gunDetected ? '#00ff88' : '#f59e0b';
+      boxEl.style.borderColor = isTeammate ? '#3b82f6' : isGhostTarget ? '#55cdff' : gunDetected ? '#00ff88' : '#000000';
       boxEl.classList.toggle('ghost', isGhostTarget);
       if (labelEl) labelEl.textContent = isGhostTarget
         ? `👻 ${targetPlate.team_code} #${targetPlate.nomor} · GHOST`
@@ -648,7 +648,7 @@ function renderGunDetectionOverlay(detection) {
       statusEl.style.color = '#55cdff';
     } else if (!gunDetected) {
       statusEl.textContent = `PLAT (${targetPlate.team_code} #${targetPlate.nomor}) · PROP SENJATA BELUM TERDETEKSI`;
-      statusEl.style.color = '#f59e0b';
+      statusEl.style.color = '#000000';
     } else {
       statusEl.textContent = `ENEMY (${targetPlate.team_code} #${targetPlate.nomor}) · SIAP TEMBAK`;
       statusEl.style.color = '#00ff88';
@@ -1070,7 +1070,7 @@ const TEAM_CATALOG = [
   { code: 'RED', color: '#EF4444' },
   { code: 'BLUE', color: '#3B82F6' },
   { code: 'GREEN', color: '#22C55E' },
-  { code: 'YELLOW', color: '#EAB308' }
+  { code: 'YELLOW', color: '#000000' }
 ];
 let createTeamCount = 2;
 

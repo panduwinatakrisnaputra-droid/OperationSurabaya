@@ -111,7 +111,7 @@
     if (k === 'merah') return '#ff4d4d';
     if (k === 'biru') return '#3b9eff';
     if (k === 'hijau') return '#22c55e';
-    if (k === 'kuning') return '#eab308';
+    if (k === 'kuning') return '#000000';
     return '#c7f36b';
   }
 

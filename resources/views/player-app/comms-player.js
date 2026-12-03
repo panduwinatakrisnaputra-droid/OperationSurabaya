@@ -86,7 +86,7 @@
     if (teamKey === 'merah') return '#ff4d4d';
     if (teamKey === 'biru') return '#3b9eff';
     if (teamKey === 'green' || teamKey === 'hijau') return '#22c55e';
-    if (teamKey === 'yellow' || teamKey === 'kuning') return '#eab308';
+    if (teamKey === 'yellow' || teamKey === 'kuning') return '#000000';
     return '#c7f36b';
   }
 
