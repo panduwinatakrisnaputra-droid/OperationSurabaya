@@ -1059,12 +1059,12 @@ function renderRequireGunButton(requireGun, disabled = false) {
     if (!toggleRequireGunBtn) return;
     toggleRequireGunBtn.disabled = disabled;
     if (currentRequireGun) {
-        toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: ON';
+        toggleRequireGunBtn.textContent = 'PROP SENJATA: ON';
         toggleRequireGunBtn.style.borderColor = 'var(--lime)';
         toggleRequireGunBtn.style.color = 'var(--lime)';
         toggleRequireGunBtn.style.background = 'rgba(163, 230, 53, 0.12)';
     } else {
-        toggleRequireGunBtn.textContent = '🔫 PROP SENJATA: OFF';
+        toggleRequireGunBtn.textContent = 'PROP SENJATA: OFF';
         toggleRequireGunBtn.style.borderColor = '#000000';
         toggleRequireGunBtn.style.color = '#000000';
         toggleRequireGunBtn.style.background = 'rgba(0, 0, 0, 0.12)';
