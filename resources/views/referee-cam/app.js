@@ -22,6 +22,7 @@ const connText = document.getElementById("connText");
 const refereeVideo = document.getElementById("refereeVideo");
 const logBox = document.getElementById("logBox");
 
+let offerRetryTimer = null;
 let localStream = null;
 let ws = null;
 let pc = null;
@@ -172,8 +173,28 @@ async function sendOffer() {
   writeLog("Offer video 480p dikirim ke Command Center.");
 }
 
+function startOfferRetryLoop(matchId, slot) {
+  clearInterval(offerRetryTimer);
+  offerRetryTimer = setInterval(async () => {
+    if (!isStreamingIntent) {
+      clearInterval(offerRetryTimer);
+      return;
+    }
+    // Jika koneksi WS terputus diam-diam oleh jaringan 5G, sambungkan ulang
+    if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+      connectWebSocket(matchId, slot);
+      return;
+    }
+    // Selama Admin belum membalas answer (remoteDescription masih kosong), kirim ulang offer
+    if (ws.readyState === WebSocket.OPEN && (!pc || !pc.remoteDescription)) {
+      await sendOffer();
+    }
+  }, 4000);
+}
+
 function connectWebSocket(matchId, slot) {
   clearTimeout(wsReconnectTimer);
+  clearInterval(offerRetryTimer);
   if (ws) {
     try { ws.close(); } catch (_) {}
   }
@@ -185,6 +206,7 @@ function connectWebSocket(matchId, slot) {
     setStatus(true, "Menunggu Admin menekan CONFIRM...");
     writeLog(`Terhubung ke channel ${matchId}/${slot.id}`);
     await sendOffer();
+    startOfferRetryLoop(matchId, slot);
   };
 
   ws.onmessage = async (event) => {
@@ -195,6 +217,7 @@ function connectWebSocket(matchId, slot) {
         await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
       }
       pendingCandidates = [];
+      clearInterval(offerRetryTimer);
       setStatus(true, "LIVE di Admin Dashboard (480p)");
       writeLog("Admin Dashboard menerima stream 480p.");
     } else if (msg.type === "ice-candidate" && msg.candidate && pc) {
@@ -214,6 +237,7 @@ function connectWebSocket(matchId, slot) {
   };
 
   ws.onclose = () => {
+    clearInterval(offerRetryTimer);
     if (!isStreamingIntent) {
       setStatus(false, "Koneksi server ditutup");
       writeLog("WebSocket ditutup.");
@@ -262,6 +286,7 @@ function stopLive(shouldLog = true) {
   isStreamingIntent = false;
   clearTimeout(wsReconnectTimer);
   clearTimeout(rtcReconnectTimer);
+  clearInterval(offerRetryTimer); // <-- tambahkan ini
   pendingCandidates = [];
 
   if (pc) {
