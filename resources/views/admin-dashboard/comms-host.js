@@ -73,6 +73,27 @@
     if (/\b(yellow|kuning)\b/.test(v)) return 'kuning';
     return v.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
   }
+  function resolveTeamKey(item) {
+    if (!item) return '';
+    if (typeof item === 'string') return normalizeTeamKey(item);
+    const candidates = [
+      item.key,
+      item.team_code,
+      item.code,
+      item.label,
+      item.team_name,
+      item.name
+    ];
+    for (const c of candidates) {
+      const k = normalizeTeamKey(c);
+      if (['merah', 'biru', 'hijau', 'kuning'].includes(k)) return k;
+    }
+    for (const c of candidates) {
+      const k = normalizeTeamKey(c);
+      if (k) return k;
+    }
+    return '';
+  }
 
   function formatTeamLabel(rawLabel, fallbackKey = '') {
     let clean = String(rawLabel || fallbackKey || '')
@@ -100,11 +121,9 @@
     const byLabel = new Map();
 
     const addOrUpdate = (item, preferLabel = false) => {
-      if (!item) return;
-      const key = normalizeTeamKey(
-        item.key || item.team_code || item.code || item.label || item.team_name || item.name
-      );
-      if (!key) return;
+    if (!item) return;
+    const key = resolveTeamKey(item);
+    if (!key) return;
 
       const label = formatTeamLabel(item.label || item.team_name || item.name, key);
       const max = Number(item.max ?? item.capacity ?? item.max_players ?? 10) || 10;
@@ -268,7 +287,10 @@
     roomTeams.forEach((t) => {
       const box = $(`commsHostRoster_${t.key}`);
       if (!box) return;
-      const list = latestPlayers.filter((p) => normalizeTeamKey(p.team) === t.key);
+      // Ganti baris lama dengan kode ini:
+      const list = latestPlayers.filter(
+        (p) => resolveTeamKey({ key: p.team, label: p.team_label }) === t.key
+      );
       box.innerHTML = list.length
         ? list
             .map(
@@ -284,7 +306,7 @@
     if (!msg || !msg.team) return;
     if (msg.room_id && activeRoomId && msg.room_id !== activeRoomId) return;
 
-    const teamKey = normalizeTeamKey(msg.team) || msg.team;
+    const teamKey = resolveTeamKey({ key: msg.team, label: msg.team_label }) || msg.team;
     const normalizedMsg = { ...msg, team: teamKey };
 
     if (normalizedMsg.message_id) {
