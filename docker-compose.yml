@@ -3,6 +3,10 @@ services:
     image: ${IMAGE_NAME:-ghcr.io/panduwinatakrisnaputra-droid/operationsurabaya:latest}
     container_name: operation-surabaya
     restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       - "${APP_PORT:-8001}:8000"
     env_file:
