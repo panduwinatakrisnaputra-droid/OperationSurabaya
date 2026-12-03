@@ -856,7 +856,7 @@ function startGunDetectionLoop() {
     updatedAt: 0
   };
   updateShootButtonReadiness();
-  gunDetectHandle = setInterval(runSingleGunDetectionTick, 150);
+  gunDetectHandle = setInterval(runSingleGunDetectionTick, 450);
 }
 
 function stopGunDetectionLoop() {
@@ -1728,13 +1728,19 @@ function renderBaseHud() {
   lastOwnBaseHp = hp;
 }
 
+let lastGameplayTimerSyncAt = 0;
+
 async function refreshGameplayHealth() {
   if (!player || !match || !gameplayOpened) return;
 
   try {
+    const now = Date.now();
+    const shouldSyncTimer = (now - lastGameplayTimerSyncAt) >= 10000;
     const [result, timerResult] = await Promise.all([
       api(`/api/matches/${match.id}/health`),
-      api(`/api/matches/${match.id}/timer`).catch(() => null)
+      shouldSyncTimer
+        ? api(`/api/matches/${match.id}/timer`).then(res => { lastGameplayTimerSyncAt = Date.now(); return res; }).catch(() => null)
+        : Promise.resolve(null)
     ]);
 
     latestMatchPlayers = result.players || [];
@@ -1805,8 +1811,9 @@ async function refreshGameplayHealth() {
 
 function startGameplayHealthPolling() {
   if (healthPollHandle) clearInterval(healthPollHandle);
+  lastGameplayTimerSyncAt = 0;
   refreshGameplayHealth();
-  healthPollHandle = setInterval(refreshGameplayHealth, 2000);
+  healthPollHandle = setInterval(refreshGameplayHealth, 4000);
 }
 
 function stopGameplayHealthPolling() {
@@ -2992,6 +2999,7 @@ let baseShutdownInProgress = false;
 let baseShutdownEventPollHandle = null;
 let seenBaseShutdownEventIds = new Set();
 let baseShutdownEventsInitialized = false;
+let baseShutdownLastEventTs = null;
 let baseDefenseNotificationTimer = null;
 
 function showBaseDefenseNotification(attackerTeam, custom = null) {
@@ -3008,8 +3016,15 @@ function showBaseDefenseNotification(attackerTeam, custom = null) {
 async function pollBaseShutdownNotifications() {
   if (!player || !match || !gameplayOpened) return;
   try {
-    const result = await api(`/api/matches/${match.id}/events`);
+    const qs = baseShutdownLastEventTs
+      ? `limit=50&since=${encodeURIComponent(baseShutdownLastEventTs)}`
+      : 'limit=50';
+    const result = await api(`/api/matches/${match.id}/events?${qs}`);
     const events = result.events || [];
+    const latestNonGps = events.find(ev => ev?.event_type !== 'player_movement' && ev?.created_at);
+    if (latestNonGps && (!baseShutdownLastEventTs || latestNonGps.created_at > baseShutdownLastEventTs)) {
+      baseShutdownLastEventTs = latestNonGps.created_at;
+    }
     if (!baseShutdownEventsInitialized) {
       events.forEach(event => { if (event.id) seenBaseShutdownEventIds.add(event.id); });
       baseShutdownEventsInitialized = true;
@@ -3089,8 +3104,9 @@ function startBaseShutdownNotificationPolling() {
   stopBaseShutdownNotificationPolling();
   seenBaseShutdownEventIds = new Set();
   baseShutdownEventsInitialized = false;
+  baseShutdownLastEventTs = null;
   pollBaseShutdownNotifications();
-  baseShutdownEventPollHandle = setInterval(pollBaseShutdownNotifications, 1500);
+  baseShutdownEventPollHandle = setInterval(pollBaseShutdownNotifications, 3000);
 }
 
 function stopBaseShutdownNotificationPolling() {

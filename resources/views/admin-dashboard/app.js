@@ -1294,22 +1294,59 @@ function clearDashboard() {
 // REFRESH DASHBOARD & BROWSE LIST
 // ==============================
 
+let adminRefreshTick = 0;
+let cachedHistoryMatches = [];
+const cachedAdminEventsByMatch = new Map();
+
+function mergeAdminMatchEvents(matchId, incomingEvents) {
+    let cache = cachedAdminEventsByMatch.get(matchId);
+    if (!cache) {
+        cache = { nonGpsById: new Map(), gpsByPlayer: new Map(), lastTs: null };
+        cachedAdminEventsByMatch.set(matchId, cache);
+    }
+    for (const ev of (incomingEvents || [])) {
+        if (!ev) continue;
+        if (ev.event_type === 'player_movement') {
+            if (ev.actor_player_id) {
+                const prev = cache.gpsByPlayer.get(ev.actor_player_id);
+                if (!prev || (ev.created_at && (!prev.created_at || ev.created_at > prev.created_at))) {
+                    cache.gpsByPlayer.set(ev.actor_player_id, ev);
+                }
+            }
+            continue;
+        }
+        if (ev.id) cache.nonGpsById.set(ev.id, ev);
+        if (ev.created_at && (!cache.lastTs || ev.created_at > cache.lastTs)) {
+            cache.lastTs = ev.created_at;
+        }
+    }
+    const nonGps = [...cache.nonGpsById.values()].sort((a, b) =>
+        String(b.created_at || '').localeCompare(String(a.created_at || ''))
+    );
+    return nonGps.concat([...cache.gpsByPlayer.values()]);
+}
+
 async function refreshDashboard() {
     try {
-        api('/api/referee-cam/status/default')
-            .then(camStatus => {
-                const slots = Object.values(camStatus.slots || {});
-                const onlineCount = slots.filter(s => s.online).length;
-                setSystemCamera(
-                    onlineCount,
-                    onlineCount > 0 ? `${onlineCount} kamera wasit aktif` : 'Belum ada stream kamera'
-                );
-            })
-            .catch(() => {});
+        const tick = adminRefreshTick++;
+        const runSlowPoll = (tick % 2 === 0);
+
+        if (runSlowPoll) {
+            api('/api/referee-cam/status/default')
+                .then(camStatus => {
+                    const slots = Object.values(camStatus.slots || {});
+                    const onlineCount = slots.filter(s => s.online).length;
+                    setSystemCamera(
+                        onlineCount,
+                        onlineCount > 0 ? `${onlineCount} kamera wasit aktif` : 'Belum ada stream kamera'
+                    );
+                })
+                .catch(() => {});
+        }
 
         const [currentRes, allMatchesRes] = await Promise.allSettled([
             api('/api/matches/current'),
-            api('/api/matches/history')
+            runSlowPoll ? api('/api/matches/history') : Promise.resolve(null)
         ]);
 
         if (currentRes.status === 'rejected') {
@@ -1324,9 +1361,9 @@ async function refreshDashboard() {
             matchMap.set(currentData.id, currentData);
         }
 
-        if (allMatchesRes.status === 'fulfilled') {
+        if (allMatchesRes.status === 'fulfilled' && allMatchesRes.value) {
             // Endpoint /history mengembalikan { success, history: [...] }.
-            const rawList = Array.isArray(allMatchesRes.value?.history)
+            cachedHistoryMatches = Array.isArray(allMatchesRes.value?.history)
                 ? allMatchesRes.value.history
                 : Array.isArray(allMatchesRes.value?.data)
                     ? allMatchesRes.value.data
@@ -1335,14 +1372,14 @@ async function refreshDashboard() {
                         : Array.isArray(allMatchesRes.value)
                             ? allMatchesRes.value
                             : [];
+        }
 
-            rawList.forEach(m => {
+        cachedHistoryMatches.forEach(m => {
                 if (!m || !m.id) return;
                 // Gabungkan data /history ke record /current agar team_stats dari
                 // history tidak hilang ketika keduanya merujuk match yang sama.
                 matchMap.set(m.id, { ...(matchMap.get(m.id) || {}), ...m });
             });
-        }
 
         browsedMatches = [...matchMap.values()];
 
@@ -1351,10 +1388,15 @@ async function refreshDashboard() {
             || null;
 
             if (activeMatch && activeMatch.id) {
+                const needWorkspaceData = Boolean(selectedMatchId && activeViewMode !== 'summary');
+                const eventCache = cachedAdminEventsByMatch.get(activeMatch.id);
+                const eventQs = eventCache?.lastTs
+                    ? `limit=200&since=${encodeURIComponent(eventCache.lastTs)}`
+                    : 'limit=500';
                 const [lobbyResult, healthResult, eventResult] = await Promise.all([
                     api(`/api/matches/${activeMatch.id}/lobby`),
-                    api(`/api/matches/${activeMatch.id}/health`),
-                    api(`/api/matches/${activeMatch.id}/events?limit=2000`)
+                    needWorkspaceData ? api(`/api/matches/${activeMatch.id}/health`) : Promise.resolve({ players: [], bases: [] }),
+                    needWorkspaceData ? api(`/api/matches/${activeMatch.id}/events?${eventQs}`) : Promise.resolve({ events: [] })
                 ]);
 
             // Lobby merupakan sumber kondisi anggota tim terkini untuk match yang sedang dibuka.
@@ -1392,7 +1434,7 @@ async function refreshDashboard() {
                 .catch(() => {});
 
             const healthPlayers = healthResult.players || [];
-            const events = eventResult.events || [];
+            const events = mergeAdminMatchEvents(activeMatch.id, eventResult.events || []);
             lastHealthFetchedAt = Date.now();
 
             const playerNameMap = new Map();
@@ -2241,4 +2283,4 @@ refreshDashboard();
 
 refreshTimer = setInterval(() => {
     refreshDashboard();
-}, 4000);
+}, 8000);

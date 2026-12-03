@@ -1994,18 +1994,23 @@ def get_match_timer(match_id: str):
 # MATCH EVENTS & ANALYTICS
 # ==========================================
 
-def get_match_events(match_id: str, limit: int = 2000):
-    """Ambil seluruh riwayat aktivitas pertandingan (kecuali log GPS) + 1 titik GPS terbaru per pemain untuk peta."""
+def get_match_events(match_id: str, limit: int = 2000, since: str | None = None):
+    """Ambil riwayat aktivitas pertandingan (kecuali log GPS) + 1 titik GPS terbaru per pemain untuk peta."""
     try:
         import re
         safe_limit = max(1, min(int(limit), 5000))
 
-        # 1. Ambil SEMUA event non-GPS agar tidak pernah hilang/tergeser oleh spam GPS
-        non_gps_res = (
+        # 1. Ambil event non-GPS (incremental jika parameter since diberikan)
+        non_gps_query = (
             supabase.table("game_events")
             .select("*")
             .eq("match_id", match_id)
             .neq("event_type", "player_movement")
+        )
+        if since:
+            non_gps_query = non_gps_query.gt("created_at", since)
+        non_gps_res = (
+            non_gps_query
             .order("created_at", desc=True)
             .limit(safe_limit)
             .execute()
