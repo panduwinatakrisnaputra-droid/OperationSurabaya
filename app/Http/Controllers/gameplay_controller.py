@@ -28,7 +28,7 @@ def _get_player_display_name(player_id: str) -> str:
     try:
         res = (
             supabase.table("players")
-            .select("full_name, username, player_number")
+            .select("full_name, username")
             .eq("id", player_id)
             .limit(1)
             .execute()
@@ -38,8 +38,6 @@ def _get_player_display_name(player_id: str) -> str:
             name = (row.get("full_name") or row.get("username") or "").strip()
             if name:
                 return name
-            if row.get("player_number") is not None:
-                return f"Player #{row['player_number']}"
     except Exception:
         pass
     return "Unknown Player"
@@ -291,30 +289,19 @@ def _run_gun_detection(image_b64, check_gun: bool = True):
     }
 
 def _find_target_by_plate(match_id: str, target_plate: dict):
-  """Cari player_id di room berdasarkan team_code dan player_number dari plat."""
+  """Cari player_id di room berdasarkan team_code dan in_game_number dari plat."""
   target_number = target_plate.get("nomor")
   target_team_code = str(target_plate.get("team_code", "")).upper()
 
   members_res = (
       supabase.table("match_players")
-      .select("player_id, team_id, is_eliminated")
+      .select("player_id, team_id, is_eliminated, in_game_number")
       .eq("match_id", match_id)
       .execute()
   )
   members = members_res.data or []
   if not members:
     return None
-
-  player_ids = [m["player_id"] for m in members]
-  players_res = (
-      supabase.table("players")
-      .select("id, player_number")
-      .in_("id", player_ids)
-      .execute()
-  )
-  number_map = {
-      p["id"]: p.get("player_number") for p in (players_res.data or [])
-  }
 
   team_ids = list({m["team_id"] for m in members if m.get("team_id")})
   teams_res = (
@@ -330,7 +317,8 @@ def _find_target_by_plate(match_id: str, target_plate: dict):
 
   for m in members:
     pid = m["player_id"]
-    if number_map.get(pid) is not None and target_number is not None and int(number_map.get(pid)) == int(target_number) and (
+    in_game_number = m.get("in_game_number")
+    if in_game_number is not None and target_number is not None and int(in_game_number) == int(target_number) and (
         team_map.get(m.get("team_id")) == target_team_code
     ):
       return pid
@@ -394,9 +382,14 @@ def detect_gun(match_id: str, data: GunDetectRequest):
         result.get("detected") and target_plate and relation != "teammate" and gun_ok
     )
 
+    target_player_id = _find_target_by_plate(match_id, target_plate) if target_plate else None
+    detected_number = int(target_plate["nomor"]) if (target_plate and target_plate.get("nomor") is not None) else None
+
     return {
         "success": True,
         **result,
+        "player_number": detected_number,
+        "target_player_id": target_player_id,
         "require_gun": require_gun,
         "gun_detected": gun_ok,
         "relation": relation,
@@ -429,7 +422,7 @@ def get_match_health(match_id: str):
 
         players_response = (
             supabase.table("players")
-            .select("id, player_number, username, full_name")
+            .select("id, username, full_name")
             .in_("id", player_ids)
             .execute()
         )
@@ -482,7 +475,7 @@ def get_match_health(match_id: str):
 
             result.append({
                 "player_id": player["id"],
-                "player_number": player.get("player_number"),
+                "player_number": member.get("in_game_number"),
                 "username": player["username"],
                 "full_name": player["full_name"],
                 "team": team["team_name"],
@@ -2028,7 +2021,7 @@ def get_match_events(match_id: str, limit: int = 2000, since: str | None = None)
         if player_ids:
             players_res = (
                 supabase.table("players")
-                .select("id, full_name, username, player_number")
+                .select("id, full_name, username")
                 .in_("id", player_ids)
                 .execute()
             )
@@ -2036,7 +2029,7 @@ def get_match_events(match_id: str, limit: int = 2000, since: str | None = None)
                 name_map[p["id"]] = (
                     p.get("full_name")
                     or p.get("username")
-                    or f"Player #{p.get('player_number', '-')}"
+                    or "Unknown Player"
                 ).strip()
 
         for ev in non_gps_events:
@@ -2284,7 +2277,7 @@ def get_match_analytics(match_id: str):
         # 2. Ambil profil pemain
         players_response = (
             supabase.table("players")
-            .select("id, player_number, username, full_name")
+            .select("id, username, full_name")
             .in_("id", player_ids)
             .execute()
         )
@@ -2319,7 +2312,7 @@ def get_match_analytics(match_id: str):
 
             analytics[str(player_id)] = {
                 "player_id": player_id,
-                "player_number": player.get("player_number"),
+                "player_number": member.get("in_game_number"),
                 "username": player.get("username", "Unknown"),
                 "full_name": player.get("full_name", "Unknown"),
                 "team_code": team_map.get(member.get("team_id"), "-"),

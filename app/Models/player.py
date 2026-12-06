@@ -2,13 +2,13 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 class PlayerRegister(BaseModel):
-    player_number: int = Field(ge=1, le=10)
     username: str = Field(min_length=3, max_length=30)
     full_name: str = Field(min_length=2, max_length=100)
     email: Optional[str] = None
     password: Optional[str] = None
-    # Mendukung snapshot gambar (base64) dari webcam web atau 128-vektor langsung
+    # Mendukung snapshot gambar (base64) tunggal/multi-frame dari webcam web atau 128-vektor langsung
     image_base64: Optional[str] = None
+    images_base64: Optional[List[str]] = None
     face_descriptor: Optional[List[float]] = None
 
 

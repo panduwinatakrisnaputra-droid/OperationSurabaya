@@ -54,6 +54,18 @@ def _euclidean_distance(v1: List[float], v2: List[float]) -> float:
     return math.sqrt(sum((a - b) ** 2 for a, b in zip(v1, v2)))
 
 
+# Ambang batas pencocokan wajah yang ketat untuk mencegah salah identifikasi antar pemain
+FACE_MATCH_THRESHOLD = 0.48
+FACE_AMBIGUITY_MARGIN = 0.05
+
+
+def _average_descriptors(descriptors: List[List[float]]) -> List[float]:
+    """Hitung rata-rata elemen per elemen dari beberapa vektor 128D untuk mengurangi noise frame."""
+    count = len(descriptors)
+    dim = len(descriptors[0])
+    return [sum(d[i] for d in descriptors) / count for i in range(dim)]
+
+
 def extract_descriptor_from_base64(b64_string: str) -> List[float]:
     """
     Ekstrak 128D Face Descriptor dari gambar Base64 (Snapshot dari Webcam Halaman Website)
@@ -83,7 +95,9 @@ def extract_descriptor_from_base64(b64_string: str) -> List[float]:
                 status_code=400,
                 detail="Tidak ada wajah yang terdeteksi di kamera! Pastikan wajah Anda menghadap lurus dan pencahayaan terang."
             )
-        encodings = face_recognition.face_encodings(rgb_img, locations)
+        # Pilih wajah terbesar (paling dekat kamera) agar wajah di latar belakang tidak mengganggu
+        largest_loc = max(locations, key=lambda loc: max(0, loc[2] - loc[0]) * max(0, loc[1] - loc[3]))
+        encodings = face_recognition.face_encodings(rgb_img, [largest_loc])
         if not encodings:
             raise HTTPException(status_code=400, detail="Gagal mengekstrak fitur wajah.")
         return encodings[0].tolist()
@@ -110,18 +124,30 @@ def extract_descriptor_from_base64(b64_string: str) -> List[float]:
 def register_face_player(player: PlayerRegister):
     """
     Registrasi pemain dengan pemindaian biometrik wajah.
-    Menerima snapshot gambar Base64 dari webcam website atau face_descriptor.
+    Menerima multi-frame/snapshot gambar Base64 dari webcam website atau face_descriptor.
+    Nomor pemain in-game tidak diinput saat registrasi, melainkan otomatis diberikan per tim saat join room.
     """
-    player_number = int(player.player_number)
     username = player.username.strip()
     full_name = player.full_name.strip()
     email = player.email.strip().lower() if player.email else f"{username}@operation-surabaya.local"
 
-    if not 1 <= player_number <= 10:
-        raise HTTPException(status_code=422, detail="Player ID harus berupa angka 1 sampai 10.")
-
-    # Dapatkan descriptor
-    if player.image_base64:
+    # Dapatkan descriptor (rata-rata beberapa frame jika tersedia agar encoding lebih stabil)
+    if player.images_base64:
+        descriptors: List[List[float]] = []
+        last_error: Optional[HTTPException] = None
+        for frame_b64 in player.images_base64[:5]:
+            if not frame_b64:
+                continue
+            try:
+                descriptors.append(extract_descriptor_from_base64(frame_b64))
+            except HTTPException as exc:
+                last_error = exc
+        if not descriptors:
+            if last_error:
+                raise last_error
+            raise HTTPException(status_code=400, detail="Wajah tidak terdeteksi pada frame registrasi.")
+        face_desc = _average_descriptors(descriptors)
+    elif player.image_base64:
         face_desc = extract_descriptor_from_base64(player.image_base64)
     elif player.face_descriptor and len(player.face_descriptor) == 128:
         face_desc = player.face_descriptor
@@ -136,7 +162,7 @@ def register_face_player(player: PlayerRegister):
     # Periksa keunikan wajah (apakah wajah sudah pernah terdaftar)
     for existing in faces:
         dist = _euclidean_distance(face_desc, existing["face_descriptor"])
-        if dist < 0.48:
+        if dist < FACE_MATCH_THRESHOLD:
             raise HTTPException(
                 status_code=409,
                 detail=f"Wajah ini sudah terdaftar sebagai '{existing['username']}' ({existing['full_name']}). Silakan langsung Login!"
@@ -150,14 +176,12 @@ def register_face_player(player: PlayerRegister):
                 detail=f"Username '{username}' sudah digunakan. Silakan pilih username lain."
             )
 
-    # Simpan ke Supabase. Unique index pada database menjadi pengaman utama
-    # terhadap dua registrasi bersamaan dengan nomor yang sama.
+    # Simpan ke Supabase (hanya profil auth, tanpa player_number / game_id / team_id)
     player_id = str(uuid.uuid4())
     try:
         supabase_res = (
             supabase.table("players")
             .insert({
-                "player_number": player_number,
                 "username": username,
                 "full_name": full_name,
                 "email": email,
@@ -171,14 +195,10 @@ def register_face_player(player: PlayerRegister):
     except HTTPException:
         raise
     except Exception as exc:
-        error_text = str(exc).lower()
-        if "player_number" in error_text and ("column" in error_text or "schema cache" in error_text or "does not exist" in error_text):
-            raise HTTPException(status_code=500, detail="Kolom player_number belum tersedia. Jalankan player_number_migration.sql di Supabase terlebih dahulu.")
         raise HTTPException(status_code=500, detail=f"Gagal menyimpan pemain ke Supabase: {str(exc)}")
 
     new_player = {
         "id": player_id,
-        "player_number": player_number,
         "username": username,
         "full_name": full_name,
         "email": email,
@@ -193,7 +213,6 @@ def register_face_player(player: PlayerRegister):
         "message": f"Wajah berhasil didaftarkan untuk pemain {username} ({full_name})!",
         "player": {
             "id": new_player["id"],
-            "player_number": new_player["player_number"],
             "username": new_player["username"],
             "full_name": new_player["full_name"],
             "email": new_player["email"],
@@ -223,21 +242,25 @@ def login_face_player(data: PlayerFaceLogin):
             detail="Belum ada profil pemain yang terdaftar. Silakan registrasi terlebih dahulu!"
         )
 
-    best_match = None
-    min_dist = float("inf")
-    # Ambang batas pencocokan Euclidean Distance (0.50 ~ 0.54)
-    THRESHOLD = 0.54
-
+    scored_candidates: List[Tuple[float, Dict[str, Any]]] = []
     for candidate in faces:
         dist = _euclidean_distance(face_desc, candidate["face_descriptor"])
-        if dist < min_dist:
-            min_dist = dist
-            best_match = candidate
+        scored_candidates.append((dist, candidate))
 
-    if min_dist > THRESHOLD or not best_match:
+    scored_candidates.sort(key=lambda item: item[0])
+    min_dist, best_match = scored_candidates[0]
+    second_dist = scored_candidates[1][0] if len(scored_candidates) > 1 else float("inf")
+
+    if min_dist > FACE_MATCH_THRESHOLD or not best_match:
         raise HTTPException(
             status_code=401,
-            detail=f"Wajah tidak dikenali dalam sistem (akurasi jarak: {min_dist:.2f}). Pastikan wajah Anda menghadap lurus ke kamera."
+            detail=f"Wajah tidak dikenali dalam sistem (jarak: {min_dist:.2f}, batas: {FACE_MATCH_THRESHOLD:.2f}). Pastikan wajah Anda menghadap lurus ke kamera."
+        )
+
+    if (second_dist - min_dist) < FACE_AMBIGUITY_MARGIN:
+        raise HTTPException(
+            status_code=401,
+            detail="Hasil pemindaian wajah terlalu ambigu (mirip dengan profil lain). Silakan scan ulang dengan pencahayaan lebih jelas."
         )
 
     try:
@@ -245,7 +268,7 @@ def login_face_player(data: PlayerFaceLogin):
     except Exception:
         pass
 
-    match_percent = max(0.0, min(100.0, round((1.0 - (min_dist / THRESHOLD)) * 100, 1)))
+    match_percent = max(0.0, min(100.0, round((1.0 - (min_dist / FACE_MATCH_THRESHOLD)) * 100, 1)))
 
     return {
         "success": True,
@@ -253,7 +276,6 @@ def login_face_player(data: PlayerFaceLogin):
         "confidence": match_percent,
         "player": {
             "id": best_match["id"],
-            "player_number": best_match.get("player_number"),
             "username": best_match["username"],
             "full_name": best_match["full_name"],
             "email": best_match["email"],
@@ -297,12 +319,12 @@ def logout_player(data: PlayerLogout):
 
 def get_players():
     try:
-        response = supabase.table("players").select("id, player_number, username, full_name, email, status").execute()
+        response = supabase.table("players").select("id, username, full_name, email, status").execute()
         if response.data:
             return {"success": True, "data": response.data}
     except Exception:
         pass
 
     faces = _load_faces()
-    clean = [{k: v for k, v in f.items() if k != "face_descriptor"} for f in faces]
+    clean = [{k: v for k, v in f.items() if k not in ("face_descriptor", "player_number")} for f in faces]
     return {"success": True, "data": clean}
