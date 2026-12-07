@@ -58,7 +58,7 @@ def create_room(data: CreateRoomRequest):
             raise HTTPException(400, "Urutan tim harus mengikuti urutan warna sistem")
         if data.team_code not in codes:
             raise HTTPException(400, "Tim Host harus termasuk dalam konfigurasi room")
-        host_res = supabase.table("players").select("id,player_number,username,full_name,email").eq("id", data.host_player_id).limit(1).execute()
+        host_res = supabase.table("players").select("id,username,full_name,email").eq("id", data.host_player_id).limit(1).execute()
         if not host_res.data: raise HTTPException(404, "Data Host tidak ditemukan")
         host = host_res.data[0]
         team_res = supabase.table("teams").select("id,team_code,team_name,team_color").in_("team_code", codes).execute()
@@ -78,9 +78,18 @@ def create_room(data: CreateRoomRequest):
         rows = [{"match_id":created_match_id,"team_id":team_map[item.team_code]["id"],"capacity":item.capacity,"team_order":index+1} for index,item in enumerate(data.teams)]
         supabase.table("match_teams").insert(rows).execute()
         host_team = team_map[data.team_code]
-        supabase.table("match_players").insert({"match_id":created_match_id,"player_id":host["id"],"team_id":host_team["id"],"player_status":"joined","is_host":True}).execute()
+        host_member_res = supabase.table("match_players").insert({
+            "match_id": created_match_id,
+            "player_id": host["id"],
+            "team_id": host_team["id"],
+            "in_game_number": 1,
+            "player_status": "joined",
+            "is_host": True
+        }).execute()
+        assigned_number = (host_member_res.data[0].get("in_game_number") if host_member_res.data else None) or 1
+        host_payload = {**host, "player_number": assigned_number}
         teams = [{**team_map[item.team_code],"capacity":item.capacity,"total":1 if item.team_code == data.team_code else 0,"available":item.capacity-(1 if item.team_code == data.team_code else 0)} for item in data.teams]
-        return {"success":True,"message":"Room berhasil dibuat","room":{"id":match["id"],"match_name":match["match_name"],"room_code":match["room_code"],"status":match["status"],"arena_name":match["arena_name"],"max_players":max_players,"teams":teams},"host":{"player":host,"team":host_team,"is_host":True}}
+        return {"success":True,"message":"Room berhasil dibuat","room":{"id":match["id"],"match_name":match["match_name"],"room_code":match["room_code"],"status":match["status"],"arena_name":match["arena_name"],"max_players":max_players,"teams":teams},"host":{"player":host_payload,"team":host_team,"is_host":True,"player_number":assigned_number}}
     except HTTPException: raise
     except Exception as error:
         if created_match_id:

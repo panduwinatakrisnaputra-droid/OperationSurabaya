@@ -91,9 +91,10 @@ OperationSurabaya/
 ## 🎯 Fitur Utama & Gameplay Mekanik
 
 ### 1. Face Recognition Biometric Authentication
-- **Dua Opsi Login:** Login konvensional (Email & Password) atau **Biometric Face Recognition**.
+- **Tanpa Input Player ID Manual saat Registrasi:** Registrasi akun hanya memerlukan `username`, `full_name`, (opsional `email`), dan pemindaian wajah. Nomor pemain in-game (`1, 2, 3, ...`) diberikan otomatis oleh server per tim saat bergabung ke room/match.
+- **Multi-Frame Registration:** Saat mendaftar, browser mengambil 3 frame webcam secara berurutan dan backend merata-ratakan vektor **128D** (`images_base64`) agar profil wajah lebih stabil.
 - **Real-time Face Tracking:** Menggunakan `face-api.js` di browser untuk mendeteksi wajah langsung dengan bounding box neon dinamis di webcam preview.
-- **Backend Recognition:** Snapshot frame dikirim ke FastAPI, diekstrak menjadi **128-dimensional embedding vector** menggunakan OpenCV & `face_recognition` (dlib), lalu dicocokkan menggunakan Euclidean distance threshold $\le 0.54$.
+- **Backend Recognition & Anti-Misidentification:** Snapshot frame diekstrak menjadi **128-dimensional embedding vector** menggunakan OpenCV & `face_recognition` (dlib), memilih wajah terbesar di frame, lalu dicocokkan dengan Euclidean distance threshold $\le 0.48$ dan **ambiguity margin check** (selisih jarak top-1 vs top-2 harus $\ge 0.05$; jika lebih kecil, login ditolak dan diminta scan ulang).
 
 ### 2. Room Browser & Dynamic Matchmaking
 - Pemain dapat melihat daftar room aktif/waiting di `/api/rooms`.
@@ -131,21 +132,38 @@ Seluruh aset QR code sudah disiapkan di folder `QR/`:
 
 ---
 
-## 🚀 Panduan Menjalankan Sistem
+## 🚀 Panduan Menjalankan Sistem (How to Run)
 
-Pastikan virtual environment `.venv` di direktori project sudah terinstall dependensi dari `requirements.txt`.
+### 1. Persiapan Environment & Virtual Environment (Sekali Saja)
 
-### 1. Menjalankan Backend API
+1. **Salin file environment:**
+   ```powershell
+   copy .env.example .env
+   ```
+   Isi `SUPABASE_URL`, `SUPABASE_KEY` (Service Role), dan `SUPABASE_ANON_KEY` di `.env`.
 
-Gunakan script siap pakai yang otomatis mendeteksi environment:
+2. **Buat & isi `.venv` (jika belum ada):**
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\pip install -r requirements.txt
+   ```
 
-**PowerShell:**
+3. **Jalankan Migrasi Database di Supabase SQL Editor:**
+   Pastikan migrasi terbaru sudah dijalankan (lihat bagian [Skema Database Supabase](#%EF%B8%8F-skema-database-supabase)), termasuk **`match_players_in_game_number_migration.sql`**.
+
+---
+
+### 2. Menjalankan Server (Backend API + Frontend Views)
+
+FastAPI sudah melayani seluruh halaman frontend (`/player-app/`, `/admin-dashboard/`, `/referee-cam/`) sekaligus API dan Socket.IO comms pada satu server. Gunakan script runner di root project:
+
+**PowerShell (Windows):**
 ```powershell
 cd C:\programming\artificial_intelligence_programming\OperationSurabaya
 .\run.ps1
 ```
 
-**Git Bash / Linux:**
+**Git Bash (Windows):**
 ```bash
 cd /c/programming/artificial_intelligence_programming/OperationSurabaya
 bash run.sh
@@ -153,9 +171,17 @@ bash run.sh
 
 **Manual via Uvicorn:**
 ```powershell
-.venv\Scripts\uvicorn.exe main:app --reload --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
+#### URL Lokal (Development)
+- **Player App:** [http://127.0.0.1:8000/player-app/](http://127.0.0.1:8000/player-app/)
+- **Admin Dashboard:** [http://127.0.0.1:8000/admin-dashboard/](http://127.0.0.1:8000/admin-dashboard/)
+- **Referee Cam:** [http://127.0.0.1:8000/referee-cam/](http://127.0.0.1:8000/referee-cam/)
+- **Interactive Swagger Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- **Health Check:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+
+#### URL Produksi
 - **API Base:** [https://operationsurabaya.pipip.my.id](https://operationsurabaya.pipip.my.id)
 - **Player App:** [https://operationsurabaya.pipip.my.id/player-app/](https://operationsurabaya.pipip.my.id/player-app/)
 - **Admin Dashboard:** [https://operationsurabaya.pipip.my.id/admin-dashboard/](https://operationsurabaya.pipip.my.id/admin-dashboard/)
@@ -164,9 +190,9 @@ bash run.sh
 
 ---
 
-### 2. Menjalankan Frontends (Views)
+### 3. (Opsional) Menjalankan Frontend di Port Terpisah
 
-Buka terminal baru untuk menjalankan web server statis:
+Jika ingin menjalankan static server terpisah untuk pengembangan UI saja:
 
 #### A. Player Portal (Port 5500)
 ```powershell
@@ -192,7 +218,8 @@ Jika ingin setup ulang database dari scratch, jalankan file SQL migration beriku
 3. `base_shutdown_migration.sql` — Tabel `base_shutdown_stations` dan `base_shutdowns`
 4. `healing_system_migration.sql` — Tabel `healing_stations`
 5. `pose_heal_base_rover_migration.sql` — Kolom `match_teams.base_health`, tabel `pose_heal_moves`, `heal_amount` = 10, base GREEN/BLACK, station Rover `RV-001` (**wajib** untuk fitur Base HP, Pose Heal, dan Rover)
-6. `team_yellow_to_black_migration.sql` — Mengganti tim YELLOW menjadi BLACK (constraint `team_code`, data tim, base station). **Wajib** dijalankan terakhir agar tim hitam berfungsi.
+6. `team_yellow_to_black_migration.sql` — Mengganti tim YELLOW menjadi BLACK (constraint `team_code`, data tim, base station).
+7. `match_players_in_game_number_migration.sql` — Memisahkan Auth ID (`players.id`) dari nomor plat in-game (`match_players.in_game_number`), serta auto-assign nomor urut `1, 2, 3, ...` per `(match_id, team_id)` (**wajib** dijalankan terbaru).
 
 ### Fitur Base HP, Pose Detection for Heal, dan Rover
 Digabung dari proyek simulasi (simulasi ai).
@@ -209,9 +236,13 @@ Digabung dari proyek simulasi (simulasi ai).
 - **Admin — Ghost Mode Aktif:** panel "GHOST MODE AKTIF" di atas panel tim menampilkan pemain yang sedang kebal (sumber Ghost QR/Rover, hitung mundur langsung); kartu pemain dan peta juga menandai 👻. `/health` kini mengirim `ghost_mode_active`, `ghost_mode_remaining_seconds` (dihitung server) dan `is_pose_healing`.
 - Model pose dilatih ulang oleh kelompok pose? Jalankan `python ekspor_web.py` di proyek pose, lalu salin ulang folder `web/model/` ke `pose-heal/proyek_militer_pose/web/model/`.
 
-## Revisi Player ID per Tim (Red/Blue)
+## Auto-Assigned Player Number per Tim (`match_players.in_game_number`)
 
-Sebelum menjalankan versi revisi, jalankan `player_id_team_scope_migration.sql` di Supabase SQL Editor. Player ID 1–10 sekarang boleh dipakai satu kali oleh tim Red dan satu kali oleh tim Blue dalam match yang sama. Nomor yang sama tidak boleh dipakai dua pemain pada tim yang sama. Nomor dapat digunakan kembali pada match lain.
+Jalankan `match_players_in_game_number_migration.sql` di Supabase SQL Editor sebelum menjalankan backend terbaru.
+- Registrasi hanya membuat profil akun (`players.id` UUID, `username`, `full_name`, dan biometrik wajah) tanpa input nomor pemain manual.
+- Saat pemain membuat/bergabung ke room dan memilih tim (`RED`, `BLUE`, `GREEN`, `BLACK`), backend/trigger SQL otomatis memberikan `in_game_number` berurutan (`1, 2, 3, ...`) yang unik per `(match_id, team_id)`.
+- Seluruh response API (`/health`, `/lobby`, `/analytics`, `/detect-plate`) tetap memetakan `in_game_number` ke key JSON `player_number` agar kompatibel dengan deteksi plat dada YOLO (`1–10`) dan UI.
+- Keluar atau berpindah room hanya memperbarui/menghapus baris di `match_players` tanpa memengaruhi data akun di `players`.
 
 ## Revisi Deteksi dan Gameplay
 

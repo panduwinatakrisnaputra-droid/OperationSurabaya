@@ -1248,7 +1248,7 @@ function enterLobby(room, teamCode) {
   persistPortalContext('lobby');
 
   $('lobbyRoomCode').textContent = room.room_code || 'ROOM CODE UNAVAILABLE';
-  $('assignment').textContent = `${teamCode} TEAM`;
+  $('assignment').textContent = `${teamCode} TEAM${player.player_number ? ` · #${player.player_number}` : ''}`;
   $('assignment').className = 'assignment';
   $('assignment').style.borderColor = teamColor(teamCode);
   $('assignment').style.color = teamColor(teamCode);
@@ -1278,6 +1278,8 @@ async function joinRoom(roomCode, teamCode) {
         team_code: teamCode
       })
     });
+    const assignedNum = result?.join_result?.player_number ?? result?.join_result?.player?.player_number ?? null;
+    if (assignedNum != null) player.player_number = assignedNum;
     const refreshed = await api(`/api/rooms?status=waiting&search=${encodeURIComponent(roomCode.trim().toUpperCase())}&page=1&page_size=10`);
     const room = (refreshed.data || []).find(item => item.room_code === roomCode.trim().toUpperCase());
     if (!room) throw new Error('Berhasil join, tetapi data room tidak ditemukan. Refresh Room Browser.');
@@ -1324,6 +1326,8 @@ $('createRoomBtn').addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify(payload)
     });
+    const assignedNum = result?.host?.player_number ?? result?.host?.player?.player_number ?? null;
+    if (assignedNum != null) player.player_number = assignedNum;
     showRoomHint('createRoomHint', `Room dibuat. Kode: ${result.room.room_code}`);
     enterLobby(result.room, payload.team_code);
   } catch (error) {
@@ -1441,7 +1445,7 @@ async function refreshLobby() {
         const p = item.player || {};
         const tr = document.createElement('tr');
         const n = document.createElement('td');
-        n.textContent = String(index + 1).padStart(2, '0');
+        n.textContent = String(p.player_number ?? item.player_number ?? (index + 1)).padStart(2, '0');
         const name = document.createElement('td');
         const strong = document.createElement('strong');
         strong.textContent = p.full_name || p.username || 'Unknown';
@@ -1465,10 +1469,15 @@ async function refreshLobby() {
       if (players.some(item => item.player?.id === player.id)) ownTeam = team;
     });
 
+    const ownEntry = ownTeam ? (ownTeam.players || []).find(item => item.player?.id === player.id) : null;
+    const ownNumber = ownEntry?.player?.player_number ?? ownEntry?.player_number ?? null;
+    if (ownNumber != null) player.player_number = ownNumber;
+
     const teamCode = ownTeam?.team_code || window.currentPlayerTeam || 'UNKNOWN';
-    $('assignment').textContent = teamCode === 'UNKNOWN' ? 'NOT ASSIGNED' : `${teamCode} TEAM`;
+    $('assignment').textContent = teamCode === 'UNKNOWN' ? 'NOT ASSIGNED' : `${teamCode} TEAM${player.player_number ? ` · #${player.player_number}` : ''}`;
     $('assignment').style.color = ownTeam?.team_color || '';
     $('assignment').style.borderColor = ownTeam?.team_color || '';
+    $('lobbyWelcome').textContent = `${player.player_number ? `#${player.player_number} · ` : ''}${player.full_name} (@${player.username})`;
     $('lobbyState').textContent = result.match.status.toUpperCase();
     $('operationStatus').textContent = result.match.status.toUpperCase();
 
@@ -2111,6 +2120,7 @@ async function returnToLobbyAfterMatch() {
     $('roomPanel').classList.remove('hidden');
 
     match = null;
+    if (player) player.player_number = null;
     window.currentPlayerTeam = null;
     latestMatchPlayers = [];
     persistPortalContext('rooms');
@@ -3572,6 +3582,7 @@ $('leaveTeamBtn').addEventListener('click', async () => {
     document.body.classList.remove('in-gameplay');
 
     match = null;
+    if (player) player.player_number = null;
     window.currentPlayerTeam = null;
     latestMatchPlayers = [];
     persistPortalContext('rooms');
@@ -3813,36 +3824,38 @@ function setupFaceAuthEvents() {
   if (regBtn) {
     regBtn.onclick = async () => {
       if (!authStream) await requestCameraAccess();
-      const player_number = $('playerNumber') ? Number($('playerNumber').value) : NaN;
       const username = $('playerName') ? $('playerName').value.trim() : '';
       const full_name = $('fullName') ? $('fullName').value.trim() : '';
       const email = $('playerEmail') ? $('playerEmail').value.trim() : '';
 
-      if (!Number.isInteger(player_number) || player_number < 1 || player_number > 10) {
-        setHint('registerHint', 'Player ID wajib berupa angka 1 sampai 10.', true);
-        return;
-      }
       if (!username || !full_name) {
         setHint('registerHint', 'Username dan Nama Lengkap wajib diisi.', true);
         return;
       }
-      const snapshot = captureWebcamFrameBase64();
-      if (!snapshot) {
-        setHint('registerHint', 'Kamera belum siap!', true);
-        return;
-      }
 
       regBtn.disabled = true;
-      setHint('registerHint', 'Mengekstrak biometrik wajah & mendaftarkan akun...');
+      setHint('registerHint', 'Memindai 3 frame wajah untuk akurasi biometrik...');
       try {
+        const frames = [];
+        for (let i = 0; i < 3; i += 1) {
+          const frame = captureWebcamFrameBase64();
+          if (frame) frames.push(frame);
+          if (i < 2) await new Promise(resolve => setTimeout(resolve, 120));
+        }
+        if (!frames.length) {
+          setHint('registerHint', 'Kamera belum siap!', true);
+          return;
+        }
+
+        setHint('registerHint', 'Mengekstrak biometrik wajah & mendaftarkan akun...');
         await api('/api/players/register', {
           method: 'POST',
           body: JSON.stringify({
-            player_number,
             username,
             full_name,
             email: email || undefined,
-            image_base64: snapshot
+            image_base64: frames[0],
+            images_base64: frames
           })
         });
         setHint('loginHint', 'Registrasi wajah berhasil! Silakan langsung login dengan wajah.');
