@@ -17,3 +17,8 @@ livekit-api
 
 # Tag / Object Detection
 ultralytics
+
+# Vanguard AI GCS
+pyyaml
+python-multipart
+pillow
