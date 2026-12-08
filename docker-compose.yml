@@ -11,3 +11,6 @@ services:
       - "${APP_PORT:-8001}:8000"
     env_file:
       - .env
+    volumes:
+      - ./vanguard-data:/app/vanguard/data
+      - ./vanguard-testbench:/app/vanguard/testbench_samples

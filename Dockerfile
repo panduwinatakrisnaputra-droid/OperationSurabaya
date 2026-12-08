@@ -1,3 +1,19 @@
+# ==============================================================================
+# Vanguard AI Frontend Builder (React 19 + TypeScript + Vite)
+# ==============================================================================
+FROM node:20-alpine AS vanguard-frontend
+
+WORKDIR /vanguard-frontend
+
+COPY vanguard/frontend/package*.json ./
+RUN npm ci
+
+COPY vanguard/frontend/ ./
+RUN npm run build
+
+# ==============================================================================
+# Operation Surabaya Backend Runtime
+# ==============================================================================
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -21,6 +37,7 @@ RUN pip install --upgrade pip \
     && pip install -r requirements.txt
 
 COPY . .
+COPY --from=vanguard-frontend /vanguard-frontend/dist ./vanguard/frontend/dist
 
 EXPOSE 8000
 

@@ -34,13 +34,15 @@ jobs:
       - name: Install lightweight CI dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ruff fastapi uvicorn python-socketio python-dotenv supabase livekit-api
+        pip install ruff fastapi uvicorn python-socketio python-dotenv supabase livekit-api pyyaml python-multipart pillow numpy
+        pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+        pip install ultralytics opencv-python-headless
 
       - name: Syntax check (compileall)
-        run: python -m compileall -q app config routes main.py
+        run: python -m compileall -q app config routes main.py vanguard/server vanguard/core
 
       - name: Lint with Ruff (critical errors)
-        run: ruff check --select E9,F63,F7,F82 app config routes main.py
+        run: ruff check --select E9,F63,F7,F82 app config routes main.py vanguard/server vanguard/core
 
       - name: Smoke test FastAPI app import
         env:

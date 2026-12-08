@@ -1,3 +1,8 @@
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
 import socketio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,10 +11,26 @@ from config.config import CORS_ORIGINS
 from routes.api import api_router
 from routes.comms_routes import sio
 
+BASE_DIR = Path(__file__).resolve().parent
+VANGUARD_DIR = BASE_DIR / "vanguard"
+if str(VANGUARD_DIR) not in sys.path:
+    sys.path.insert(0, str(VANGUARD_DIR))
+
+from server.main import app as vanguard_app
+from server.services.stream_worker import stream_worker
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    stream_worker.set_event_loop(asyncio.get_running_loop())
+    yield
+    stream_worker.stop_all()
+
 fastapi_app = FastAPI(
     title="OPERATION: SURABAYA API",
     description="Backend API for AI Tactical Game + Tactical Comms",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 fastapi_app.add_middleware(
@@ -26,5 +47,6 @@ fastapi_app.mount("/static/comms", StaticFiles(directory="resources/views/comms"
 fastapi_app.mount("/player-app", StaticFiles(directory="resources/views/player-app", html=True), name="player_app")
 fastapi_app.mount("/admin-dashboard", StaticFiles(directory="resources/views/admin-dashboard", html=True), name="admin_dashboard")
 fastapi_app.mount("/referee-cam", StaticFiles(directory="resources/views/referee-cam", html=True), name="referee_cam")
+fastapi_app.mount("/vanguard", vanguard_app)
 
 app = socketio.ASGIApp(sio, other_asgi_app=fastapi_app)
