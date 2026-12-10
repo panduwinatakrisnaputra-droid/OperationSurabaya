@@ -75,7 +75,13 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(body.detail || body.message || `HTTP ${response.status}`);
+    let errMsg = body.detail || body.message || `HTTP ${response.status}`;
+    if (Array.isArray(errMsg)) {
+      errMsg = errMsg.map((e) => e.msg || JSON.stringify(e)).join('; ');
+    } else if (typeof errMsg === 'object') {
+      errMsg = errMsg.message || errMsg.msg || JSON.stringify(errMsg);
+    }
+    throw new Error(errMsg);
   }
 
   return body;
