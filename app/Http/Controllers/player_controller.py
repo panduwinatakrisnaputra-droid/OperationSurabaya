@@ -55,7 +55,7 @@ def _euclidean_distance(v1: List[float], v2: List[float]) -> float:
 
 
 # Ambang batas pencocokan wajah yang ketat untuk mencegah salah identifikasi antar pemain
-FACE_MATCH_THRESHOLD = 0.48
+FACE_MATCH_THRESHOLD = 0.60
 FACE_AMBIGUITY_MARGIN = 0.05
 
 
