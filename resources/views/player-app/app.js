@@ -2500,7 +2500,7 @@ async function attachQrZoom(scanner) {
 // sama untuk tombol TEMBAK BASE (BASE_LOCK_HOLD_MS).
 // ==========================================
 const QR_LOCK_HOLD_MS = 1800;
-const QR_SCAN_MIN_FPS = 15;                  // lebih sering membaca → QR sekejap lebih mudah tertangkap
+const QR_SCAN_MIN_FPS = 10;                  // selaras dengan konfigurasi scanner; kurangi kerja kamera tanpa mengubah alur scan
 
 function qrLockLabel(text) {
   const t = String(text || '').trim();
@@ -3880,12 +3880,14 @@ function resetPortal(message) {
 let authStream = null;
 let isWebcamReady = false;
 let faceTrackerHandle = null;
+let faceDetectionInFlight = false;
 let isFaceApiLoaded = false;
 
 // Lepaskan kamera yang dipakai face login supaya kamera gameplay bisa dibuka.
 // Di Android, getUserMedia kedua akan gagal (NotReadableError) bila stream pertama masih aktif.
 function stopAuthCamera() {
   if (faceTrackerHandle) { clearInterval(faceTrackerHandle); faceTrackerHandle = null; }
+  faceDetectionInFlight = false;
   if (authStream) {
     authStream.getTracks().forEach(track => track.stop());
     authStream = null;
@@ -3911,10 +3913,11 @@ function startFaceTracking() {
   const badge = $('faceBadge');
   if (!video || !overlay) return;
   if (faceTrackerHandle) { clearInterval(faceTrackerHandle); faceTrackerHandle = null; }
+  faceDetectionInFlight = false;
   const ctx = overlay.getContext('2d');
 
   faceTrackerHandle = setInterval(async () => {
-    if (!authStream || video.paused || video.ended || video.videoWidth === 0) return;
+    if (!authStream || video.paused || video.ended || video.videoWidth === 0 || faceDetectionInFlight) return;
     if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
       overlay.width = video.videoWidth;
       overlay.height = video.videoHeight;
@@ -3922,6 +3925,7 @@ function startFaceTracking() {
     ctx.clearRect(0, 0, overlay.width, overlay.height);
 
     if (typeof faceapi !== 'undefined' && isFaceApiLoaded) {
+      faceDetectionInFlight = true;
       try {
         const detection = await faceapi.detectSingleFace(video);
         if (detection && detection.box) {
@@ -3953,9 +3957,13 @@ function startFaceTracking() {
           badge.textContent = 'MENCARI WAJAH...';
           badge.className = 'face-status-badge scanning';
         }
-      } catch (_) {}
+      } catch (_) {
+        // Kegagalan satu frame tidak menghentikan pelacakan berikutnya.
+      } finally {
+        faceDetectionInFlight = false;
+      }
     }
-  }, 150);
+  }, 300);
 }
 
 function captureWebcamFrameBase64() {

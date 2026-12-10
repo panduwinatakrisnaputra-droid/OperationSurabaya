@@ -218,6 +218,10 @@ export function buatPoseHeal(opsi) {
   let fase = 'TUTUP', tFase = 0, gerakan = null, penilai = null, hasil = null;
   let pesanErr = '', statusPesan = '', statusError = false, sigMenu = '';
   let terlihat = false, labelKini = '-', cocokKini = false, videoTerakhir = -1;
+  // Inferensi AI dibatasi 15 FPS; rendering overlay tetap mengikuti frame kamera.
+  const INTERVAL_INFERENSI_POSE_MS = 1000 / 15;
+  let inferensiPoseTerakhir = 0;
+  let landmarkPoseTerakhir = null;
   let durTutorial = POSE_TUTORIAL_MS;
   let detikBersiapLalu = -1;
   let hpSebelumSesi = 0;
@@ -283,6 +287,8 @@ export function buatPoseHeal(opsi) {
       if (sesiToken !== token) { lib.tutupKamera(s); return; }
       stream = s;
       videoTerakhir = -1;
+      inferensiPoseTerakhir = 0;
+      landmarkPoseTerakhir = null;
       resetDeteksi();
       if (fase === 'ERROR' && pose) mulaiSesi();
     } catch (e) {
@@ -701,21 +707,27 @@ export function buatPoseHeal(opsi) {
     if (cermin()) { ctx.translate(W, 0); ctx.scale(-1, 1); }
     ctx.drawImage(video, 0, 0, W, H);
     ctx.restore();
-    const det = pose.pendeteksi.detectForVideo(video, t);
-    const detik = t / 1000;
-    pose.klasifikator.aturBingkai(video.videoWidth, video.videoHeight);
-
-    terlihat = false; labelKini = '-';
-    if (det.landmarks && det.landmarks.length) {
-      const lm = det.landmarks[0];
-      gambarKerangka(ctx, lm, W, H, cermin());
-      if (badanLengkap(lm)) {
+    // Video tetap digambar setiap frame baru, tetapi inferensi MediaPipe cukup 15 FPS.
+    // Landmark terakhir dipakai untuk overlay di antara dua inferensi agar UI tetap halus.
+    const perluInferensi = !inferensiPoseTerakhir ||
+      (t - inferensiPoseTerakhir) >= INTERVAL_INFERENSI_POSE_MS;
+    if (perluInferensi) {
+      const det = pose.pendeteksi.detectForVideo(video, t);
+      inferensiPoseTerakhir = t;
+      landmarkPoseTerakhir = det.landmarks && det.landmarks.length ? det.landmarks[0] : null;
+      terlihat = false;
+      labelKini = '-';
+      pose.klasifikator.aturBingkai(video.videoWidth, video.videoHeight);
+      if (landmarkPoseTerakhir && badanLengkap(landmarkPoseTerakhir)) {
         terlihat = true;
-        const [lab, conf] = pose.klasifikator.prediksiFrame(lm, detik);
-        labelKini = halus.perbarui(lab, conf, detik);
+        const [lab, conf] = pose.klasifikator.prediksiFrame(landmarkPoseTerakhir, t / 1000);
+        labelKini = halus.perbarui(lab, conf, t / 1000);
       }
+      if (!terlihat) resetDeteksi();
     }
-    if (!terlihat) resetDeteksi();
+    if (terlihat && landmarkPoseTerakhir) {
+      gambarKerangka(ctx, landmarkPoseTerakhir, W, H, cermin());
+    }
 
     cocokKini = false;
     if (fase === 'GERAK' && penilai) {
@@ -805,6 +817,8 @@ export function buatPoseHeal(opsi) {
       kanvas.width = video.videoWidth || 640; kanvas.height = video.videoHeight || 480;
       stage.style.aspectRatio = `${kanvas.width}/${kanvas.height}`;
       videoTerakhir = -1;
+      inferensiPoseTerakhir = 0;
+      landmarkPoseTerakhir = null;
       resetDeteksi();
       window.OPERATION_SURABAYA_POSE_DETECTOR_READY = true;
       mulaiSesi();
