@@ -1548,6 +1548,7 @@ function stopGameplayTimer() {
 function showEliminatedScreen() {
   if (playerEliminated) return;
   playerEliminated = true;
+  document.body.classList.add('player-down');
   stopGunDetectionLoop();
 
   const overlay = $('eliminatedOverlay');
@@ -1559,6 +1560,150 @@ function showEliminatedScreen() {
     const shootLabel = shootButton.querySelector('.shoot-label');
     if (shootLabel) shootLabel.textContent = 'ELIMINATED';
   }
+}
+
+// ==========================================
+// EFEK PEMAIN TERTEMBAK
+// ==========================================
+// Dipicu dari dua jalur (dengan dedupe):
+//  1) event `player_damage` yang targetnya pemain ini (cepat), dan
+//  2) penurunan HP di polling /health (cadangan, juga yang menggerakkan ghost bar).
+let lastOwnHp = null;
+let lastOwnHpMatchId = null;
+let hitFxAccountedDamage = 0;   // damage yang sudah dibunyikan lewat event, belum terlihat di polling HP
+let hitFxAccountedAt = 0;
+let hitFxShakeTimer = null;
+
+function ensureHitFxLayer() {
+  let layer = $('hitFx');
+  if (layer) return layer;
+  layer = document.createElement('div');
+  layer.id = 'hitFx';
+  layer.className = 'hit-fx';
+  layer.setAttribute('aria-hidden', 'true');
+  layer.innerHTML = '<div class="hit-fx-low"></div><div class="hit-fx-vignette"></div><div class="hit-fx-label"></div>';
+  document.body.appendChild(layer);
+  return layer;
+}
+
+function playHitSound(heavy = false) {
+  if (baseAlarmMuted) return;
+  const ctx = getBaseAlarmAudio();
+  if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    // "thud" rendah
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(heavy ? 150 : 220, t);
+    osc.frequency.exponentialRampToValueAtTime(45, t + .22);
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.exponentialRampToValueAtTime(.3, t + .01);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + .26);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + .28);
+    // semburan noise pendek (kesan impact)
+    const len = Math.floor(ctx.sampleRate * .08);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const noise = ctx.createBufferSource();
+    const noiseGain = ctx.createGain();
+    noise.buffer = buf;
+    noiseGain.gain.value = .22;
+    noise.connect(noiseGain).connect(ctx.destination);
+    noise.start(t);
+  } catch (_) { /* audio opsional */ }
+}
+
+/** Efek utama: flash vignette merah, label, shake HUD HP, angka damage, suara. */
+function triggerPlayerHitFx({ damage = null, max = null, eliminated = false } = {}) {
+  const layer = ensureHitFxLayer();
+  const dmg = Number(damage) || 0;
+  const heavy = eliminated || (dmg > 0 && Number(max) > 0 && dmg / Number(max) >= 0.25);
+
+  layer.classList.remove('hit', 'heavy');
+  void layer.offsetWidth; // restart animasi bila kena beruntun
+  layer.classList.add('hit');
+  layer.classList.toggle('heavy', Boolean(heavy));
+  const label = layer.querySelector('.hit-fx-label');
+  if (label) label.textContent = eliminated ? 'GUGUR' : (dmg > 0 ? `TERTEMBAK  -${dmg}` : 'TERTEMBAK');
+
+  const hud = document.querySelector('#gameplayPanel .gameplay-health');
+  if (hud) {
+    hud.classList.remove('hit-shake');
+    void hud.offsetWidth;
+    hud.classList.add('hit-shake');
+    if (hitFxShakeTimer) clearTimeout(hitFxShakeTimer);
+    hitFxShakeTimer = setTimeout(() => hud.classList.remove('hit-shake'), 450);
+    if (dmg > 0) {
+      const num = document.createElement('span');
+      num.className = 'hit-fx-dmg';
+      num.textContent = `-${dmg}`;
+      hud.appendChild(num);
+      setTimeout(() => num.remove(), 1000);
+    }
+  }
+  playHitSound(heavy);
+}
+
+/** Bar merah "ghost" yang turun pelan menunjukkan HP yang baru hilang. */
+function showHealthGhost(fromPercent, toPercent) {
+  const fill = $('gameplayHealthFill');
+  const bar = fill && fill.parentElement;
+  if (!bar) return;
+  let ghost = bar.querySelector('.health-ghost');
+  if (!ghost) {
+    ghost = document.createElement('div');
+    ghost.className = 'health-ghost';
+    bar.insertBefore(ghost, bar.firstChild);
+  }
+  ghost.style.transition = 'none';
+  ghost.style.width = `${Math.max(parseFloat(ghost.style.width) || 0, fromPercent)}%`;
+  void ghost.offsetWidth;
+  ghost.style.transition = '';
+  ghost.style.width = `${toPercent}%`;
+}
+
+/** Dipanggil tiap polling /health: deteksi HP turun, atur mode HP rendah. */
+function handleOwnHealthChange(hp, maxHp, percentage, matchId) {
+  const sameMatch = lastOwnHpMatchId === matchId;
+  if (!sameMatch) hitFxAccountedDamage = 0;
+  if (sameMatch && lastOwnHp !== null && hp < lastOwnHp) {
+    const drop = lastOwnHp - hp;
+    showHealthGhost(maxHp > 0 ? Math.min(100, (lastOwnHp / maxHp) * 100) : 0, percentage);
+    if (Date.now() - hitFxAccountedAt > 10000) hitFxAccountedDamage = 0;
+    const unexplained = drop - hitFxAccountedDamage;
+    hitFxAccountedDamage = Math.max(0, hitFxAccountedDamage - drop);
+    if (unexplained > 0) triggerPlayerHitFx({ damage: unexplained, max: maxHp, eliminated: hp <= 0 });
+  }
+  lastOwnHp = hp;
+  lastOwnHpMatchId = matchId;
+  document.body.classList.toggle('low-hp', hp > 0 && percentage <= 25);
+}
+
+function resetOwnHitFxState() {
+  lastOwnHp = null;
+  lastOwnHpMatchId = null;
+  hitFxAccountedDamage = 0;
+  document.body.classList.remove('low-hp', 'player-down');
+}
+
+/** Apakah event ini menunjukkan pemain ini yang menjadi target? (nama field dicek beberapa kemungkinan) */
+function isOwnHitEvent(eventData) {
+  if (!player || !eventData) return false;
+  return [eventData.target_player_id, eventData.defender_player_id, eventData.victim_player_id, eventData.target_id]
+    .some(v => v !== undefined && v !== null && String(v) === String(player.id));
+}
+
+function onOwnPlayerHitEvent(eventData) {
+  const dmg = Number(eventData.damage_applied) || 0;
+  hitFxAccountedDamage += dmg;
+  hitFxAccountedAt = Date.now();
+  triggerPlayerHitFx({ damage: dmg, max: eventData.max_health || null, eliminated: Boolean(eventData.target_eliminated) });
 }
 
 function renderGhostMode(until) {
@@ -1866,6 +2011,8 @@ async function refreshGameplayHealth() {
       fill.classList.toggle('low', percentage <= 25);
     }
 
+    handleOwnHealthChange(hp, maxHp, percentage, match?.id);
+
     if (!status) return;
     status.className = 'health-status';
 
@@ -1892,6 +2039,7 @@ function startGameplayHealthPolling() {
 }
 
 function stopGameplayHealthPolling() {
+  resetOwnHitFxState();
   if (healthPollHandle) {
     clearInterval(healthPollHandle);
     healthPollHandle = null;
@@ -2093,11 +2241,14 @@ async function showMatchResult() {
   }
 }
 
-async function returnToLobbyAfterMatch() {
-  const button = $('matchResultLobbyBtn');
+async function returnToLobbyAfterMatch({
+  button = $('matchResultLobbyBtn'),
+  hint = 'Pertandingan selesai. Pilih room lain atau buat room baru.'
+} = {}) {
   if (button) button.disabled = true;
   try {
     $('matchResultOverlay').classList.add('hidden');
+    $('eliminatedOverlay')?.classList.add('hidden');
     matchResultData = null;
 
     stopGameplayHealthPolling();
@@ -2107,6 +2258,7 @@ async function returnToLobbyAfterMatch() {
     gameplayOpened = false;
     shootCooldown = false;
     playerEliminated = false;
+    document.body.classList.remove('player-down', 'low-hp');
 
     // Layar penuh + landscape sengaja dipertahankan sampai pemain keluar sendiri.
 
@@ -2134,7 +2286,7 @@ async function returnToLobbyAfterMatch() {
     $('operationStatus').textContent = 'ROOM BROWSER';
     $('roomWelcome').textContent = `Logged in as ${player.full_name} (@${player.username})`;
     $('roomPlayerName').textContent = `${player.player_number ? `#${player.player_number} · ` : ''}${player.username || player.full_name}`;
-    showRoomHint('roomListHint', 'Pertandingan selesai. Pilih room lain atau buat room baru.');
+    showRoomHint('roomListHint', hint);
     await loadRooms();
   } catch (error) {
     console.error('Gagal kembali ke lobby:', error);
@@ -2143,7 +2295,35 @@ async function returnToLobbyAfterMatch() {
   }
 }
 
-$('matchResultLobbyBtn')?.addEventListener('click', returnToLobbyAfterMatch);
+$('matchResultLobbyBtn')?.addEventListener('click', () => returnToLobbyAfterMatch());
+
+// Pemain yang sudah gugur boleh keluar ke lobby tanpa menunggu pertandingan selesai.
+$('eliminatedLobbyBtn')?.addEventListener('click', async () => {
+  const button = $('eliminatedLobbyBtn');
+  if (button) button.disabled = true;
+  try {
+    // hentikan semua aktivitas gameplay yang masih berjalan di latar belakang
+    gameplayOpened = false;
+    stopGameplayHealthPolling();
+    stopGunDetectionLoop();
+    stopGameplayGpsTracking();
+    stopBaseShutdownNotificationPolling();
+    if (ghostModeTickHandle) { clearInterval(ghostModeTickHandle); ghostModeTickHandle = null; }
+    stopGameplayTimer();
+    await Promise.allSettled([
+      stopWeaponQrScanner(false),
+      stopGhostQrScanner(false),
+      stopHealingQrScanner(false),
+      stopBaseShutdownScanner(false)
+    ]);
+    $('baseDefenseNotification')?.classList.remove('visible');
+  } finally {
+    await returnToLobbyAfterMatch({
+      button,
+      hint: 'Kamu sudah gugur. Pilih room lain atau buat room baru.'
+    });
+  }
+});
 $('matchResultDetailBtn')?.addEventListener('click', async () => {
   // tidak ada data (gagal dimuat) -> tombol berfungsi sebagai "coba lagi"
   if (!matchResultData) {
@@ -3297,6 +3477,7 @@ async function pollBaseShutdownNotifications() {
         appendGameplayEvent(`${event.event_type === 'rover_activated' ? 'ROVER' : 'GHOST MODE'} diaktifkan · ${event.description || 'Pemain memperoleh perlindungan sementara'}`, 'special', event.created_at);
         showGameplayToast(event.event_type === 'rover_activated' ? 'ROVER AKTIF' : 'GHOST MODE AKTIF', event.description || 'Pemain memperoleh perlindungan sementara.', 'special');
       } else if (event.event_type === 'player_damage') {
+        if (isOwnHitEvent(eventData) && (Number(eventData.damage_applied) > 0 || eventData.target_eliminated)) onOwnPlayerHitEvent(eventData);
         if (eventData.target_eliminated) appendGameplayEvent(`KILL · ${event.description || 'Pemain tereliminasi'}`, 'danger', event.created_at);
         else if (eventData.damage_applied > 0) appendGameplayEvent(`HIT · ${event.description || 'Target terkena tembakan'}`, 'combat', event.created_at);
         else if (eventData.damage_applied === 0) appendGameplayEvent(`BLOCKED · ${event.description || 'Serangan diblokir'}`, 'special', event.created_at);
@@ -3649,6 +3830,7 @@ function resetPortal(message) {
   gameplayOpened = false;
   shootCooldown = false;
   playerEliminated = false;
+  document.body.classList.remove('player-down', 'low-hp');
   document.body.classList.remove('in-gameplay');
 
   // Layar penuh + landscape sengaja dipertahankan sampai pemain keluar sendiri.
