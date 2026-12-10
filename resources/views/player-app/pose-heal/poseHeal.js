@@ -22,7 +22,7 @@ import { badanLengkap, formatNama, KlasifikasiPose, float16ke32 } from './proyek
 import { PenilaiGerakan, LabelHalus } from './proyek_militer_pose/web/aturan.js';
 import {
   POSE_GERAKAN, POSE_GERAKAN_SESI, POSE_INFO, POSE_HEAL_HP, POSE_GERAK_MS, POSE_BENAR_MS,
-  POSE_TUTORIAL_MS, POSE_TUTORIAL_ULANG, POSE_BERSIAP_MS, POSE_HASIL_MS, POSE_ACAK_MIN_MS, POSE_RENCANA_MS,
+  POSE_TUTORIAL_MS, POSE_BERSIAP_MS, POSE_HASIL_MS, POSE_ACAK_MIN_MS, POSE_RENCANA_MS,
   POSE_TUTORIAL_SRC, HP_PLAYER_AWAL
 } from './config.js';
 
@@ -140,16 +140,16 @@ const ANIMASI_SEMENTARA = `
 
 const TEMPLATE = `
 <div class="ph-box">
-  <header class="ph-top">
-    <button type="button" class="ph-close" aria-label="Keluar dari mode heal">✕ <span>Keluar</span></button>
-    <div class="ph-head">
+  <div class="ph-head">
+    <div>
       <small class="ph-kicker">BASE HEALING · GERAKAN ACAK</small>
-      <h2 id="phTitle">Pose Heal</h2>
+      <h2 id="phTitle">Pose Detection for Heal</h2>
       <span class="ph-who"></span>
     </div>
-    <div class="ph-hp"><div class="m"><i></i><s></s></div><b class="ph-hp-txt"></b></div>
-    <button type="button" class="ph-fs" title="Layar penuh" aria-label="Layar penuh">⛶</button>
-  </header>
+    <button type="button" class="ph-close" aria-label="Tutup Pose Heal">×</button>
+  </div>
+  <div class="ph-hp"><div class="m"><i></i><s></s></div><b class="ph-hp-txt"></b></div>
+  <div class="ph-main">
   <div class="ph-stage">
     <canvas class="ph-canvas" width="640" height="480"></canvas>
     <button type="button" class="ph-flip" title="Ganti kamera depan / belakang">🔄 Kamera depan</button>
@@ -158,14 +158,12 @@ const TEMPLATE = `
       <div class="ph-roll-slots"></div>
       <p class="ph-roll-note"></p>
       <button type="button" class="ph-roll-go" hidden>Mulai sekarang ▶</button>
-      <ol class="ph-rules"></ol>
     </div>
     <div class="ph-tut" hidden>
       <small class="ph-tut-step"></small>
       <div class="ph-tut-media"></div>
       <b class="ph-tut-nama"></b>
       <p class="ph-tut-cara"></p>
-      <small class="ph-tut-rep"></small>
       <small class="ph-tut-note"></small>
       <div class="ph-tut-bar"><i></i></div>
       <button type="button" class="ph-tut-skip">Saya siap →</button>
@@ -181,13 +179,15 @@ const TEMPLATE = `
       </div>
     </div>
   </div>
-  <footer class="ph-bottom">
+  <div class="ph-side">
     <div class="ph-status" aria-live="polite"></div>
     <div class="ph-plan">
-      <span class="ph-plan-total"></span>
+      <div class="ph-plan-head"><b>Gerakan sesi ini</b><span class="ph-plan-total"></span></div>
       <div class="ph-moves"></div>
     </div>
-  </footer>
+    <ol class="ph-rules"></ol>
+  </div>
+  </div>
 </div>`;
 
 /**
@@ -218,10 +218,6 @@ export function buatPoseHeal(opsi) {
   let fase = 'TUTUP', tFase = 0, gerakan = null, penilai = null, hasil = null;
   let pesanErr = '', statusPesan = '', statusError = false, sigMenu = '';
   let terlihat = false, labelKini = '-', cocokKini = false, videoTerakhir = -1;
-  // Inferensi AI dibatasi 15 FPS; rendering overlay tetap mengikuti frame kamera.
-  const INTERVAL_INFERENSI_POSE_MS = 1000 / 15;
-  let inferensiPoseTerakhir = 0;
-  let landmarkPoseTerakhir = null;
   let durTutorial = POSE_TUTORIAL_MS;
   let detikBersiapLalu = -1;
   let hpSebelumSesi = 0;
@@ -287,8 +283,6 @@ export function buatPoseHeal(opsi) {
       if (sesiToken !== token) { lib.tutupKamera(s); return; }
       stream = s;
       videoTerakhir = -1;
-      inferensiPoseTerakhir = 0;
-      landmarkPoseTerakhir = null;
       resetDeteksi();
       if (fase === 'ERROR' && pose) mulaiSesi();
     } catch (e) {
@@ -376,7 +370,7 @@ export function buatPoseHeal(opsi) {
   function isiAturan() {
     q('.ph-rules').innerHTML = [
       `Server mengacak <b>${POSE_GERAKAN_SESI} gerakan</b> setiap scan base.`,
-      `Tonton animasi contoh gerakan (diputar <b>${POSE_TUTORIAL_ULANG}×</b>, bisa dilewati dengan <b>Saya siap</b>).`,
+      'Tonton animasi contoh gerakan.',
       `Bersiap <b>${POSE_BERSIAP_MS / 1000} detik</b>, seluruh badan masuk kamera.`,
       `Lakukan gerakan: butuh <b>${POSE_BENAR_MS / 1000} detik benar</b> dalam <b>${POSE_GERAK_MS / 1000} detik</b>.`,
       `Lulus = <b>+${POSE_HEAL_HP} HP</b> per gerakan (maks +${POSE_HEAL_HP * POSE_GERAKAN_SESI} HP per sesi).`,
@@ -486,8 +480,7 @@ export function buatPoseHeal(opsi) {
     media.classList.remove('vid');
     media.innerHTML = ANIMASI_SEMENTARA;
     q('.ph-tut-note').textContent = 'Animasi tutorial sementara (video gagal dimuat)';
-    q('.ph-tut-rep').textContent = `Contoh gerakan diputar ${POSE_TUTORIAL_ULANG}×`;
-    aturBilahTutorial(POSE_TUTORIAL_MS * POSE_TUTORIAL_ULANG);
+    aturBilahTutorial(POSE_TUTORIAL_MS);
   }
 
   function tampilTutorial(g) {
@@ -498,41 +491,21 @@ export function buatPoseHeal(opsi) {
     q('.ph-tut-nama').textContent = nama(g);
     q('.ph-tut-cara').textContent = (POSE_INFO[g] && POSE_INFO[g].cara) || '';
     q('.ph-tut-note').textContent = '';
-    q('.ph-tut-rep').textContent = '';
     tut.hidden = false;
     q('.ph-flip').hidden = true;   // jangan menutupi video tutorial
 
     if (src && /\.(mp4|webm)$/i.test(src)) {
-      // Video animasi asli: diputar POSE_TUTORIAL_ULANG kali (2×), lalu lanjut ke persiapan.
-      // Tombol "Saya siap →" melewati sisa putaran.
+      // Video animasi asli: diputar sekali sampai selesai, lalu lanjut ke persiapan.
       media.classList.add('vid');
       media.innerHTML = '';
       const v = document.createElement('video');
       v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
-      v.setAttribute('playsinline', '');
       v.setAttribute('aria-label', `Animasi tutorial ${nama(g)}`);
-      let putaran = 1;
-      const tulisPutaran = () => {
-        q('.ph-tut-rep').textContent = `Contoh gerakan · putaran ${putaran} / ${POSE_TUTORIAL_ULANG}`;
-      };
-      tulisPutaran();
-      // batas sementara sampai durasi video diketahui (jaga-jaga video lambat dimuat)
-      aturBilahTutorial(POSE_TUTORIAL_MS * 3 * POSE_TUTORIAL_ULANG);
+      aturBilahTutorial(POSE_TUTORIAL_MS * 3);   // batas sementara sampai durasi video diketahui
       v.addEventListener('loadedmetadata', () => {
-        if (fase === 'TUTORIAL' && Number.isFinite(v.duration)) {
-          // cadangan waktu 1,5 dtk: putaran kedua bisa tertunda sesaat saat diulang
-          aturBilahTutorial(v.duration * 1000 * POSE_TUTORIAL_ULANG + 1500);
-        }
+        if (fase === 'TUTORIAL' && Number.isFinite(v.duration)) aturBilahTutorial(v.duration * 1000 + 300);
       });
-      v.addEventListener('ended', () => {
-        if (fase !== 'TUTORIAL') return;
-        if (putaran < POSE_TUTORIAL_ULANG) {
-          putaran++;
-          tulisPutaran();
-          v.currentTime = 0;
-          v.play().catch(() => {});
-        } else keBersiap();
-      });
+      v.addEventListener('ended', () => { if (fase === 'TUTORIAL') keBersiap(); });
       v.addEventListener('error', () => { if (fase === 'TUTORIAL') pakaiAnimasiPengganti(); });
       v.src = src;
       media.append(v);
@@ -540,8 +513,7 @@ export function buatPoseHeal(opsi) {
     } else if (src) {
       media.classList.remove('vid');
       media.innerHTML = `<img src="${esc(src)}" alt="Tutorial ${esc(nama(g))}">`;
-      q('.ph-tut-rep').textContent = '';
-      aturBilahTutorial(POSE_TUTORIAL_MS * POSE_TUTORIAL_ULANG);
+      aturBilahTutorial(POSE_TUTORIAL_MS);
     } else {
       pakaiAnimasiPengganti();
     }
@@ -707,27 +679,21 @@ export function buatPoseHeal(opsi) {
     if (cermin()) { ctx.translate(W, 0); ctx.scale(-1, 1); }
     ctx.drawImage(video, 0, 0, W, H);
     ctx.restore();
-    // Video tetap digambar setiap frame baru, tetapi inferensi MediaPipe cukup 15 FPS.
-    // Landmark terakhir dipakai untuk overlay di antara dua inferensi agar UI tetap halus.
-    const perluInferensi = !inferensiPoseTerakhir ||
-      (t - inferensiPoseTerakhir) >= INTERVAL_INFERENSI_POSE_MS;
-    if (perluInferensi) {
-      const det = pose.pendeteksi.detectForVideo(video, t);
-      inferensiPoseTerakhir = t;
-      landmarkPoseTerakhir = det.landmarks && det.landmarks.length ? det.landmarks[0] : null;
-      terlihat = false;
-      labelKini = '-';
-      pose.klasifikator.aturBingkai(video.videoWidth, video.videoHeight);
-      if (landmarkPoseTerakhir && badanLengkap(landmarkPoseTerakhir)) {
+    const det = pose.pendeteksi.detectForVideo(video, t);
+    const detik = t / 1000;
+    pose.klasifikator.aturBingkai(video.videoWidth, video.videoHeight);
+
+    terlihat = false; labelKini = '-';
+    if (det.landmarks && det.landmarks.length) {
+      const lm = det.landmarks[0];
+      gambarKerangka(ctx, lm, W, H, cermin());
+      if (badanLengkap(lm)) {
         terlihat = true;
-        const [lab, conf] = pose.klasifikator.prediksiFrame(landmarkPoseTerakhir, t / 1000);
-        labelKini = halus.perbarui(lab, conf, t / 1000);
+        const [lab, conf] = pose.klasifikator.prediksiFrame(lm, detik);
+        labelKini = halus.perbarui(lab, conf, detik);
       }
-      if (!terlihat) resetDeteksi();
     }
-    if (terlihat && landmarkPoseTerakhir) {
-      gambarKerangka(ctx, landmarkPoseTerakhir, W, H, cermin());
-    }
+    if (!terlihat) resetDeteksi();
 
     cocokKini = false;
     if (fase === 'GERAK' && penilai) {
@@ -817,8 +783,6 @@ export function buatPoseHeal(opsi) {
       kanvas.width = video.videoWidth || 640; kanvas.height = video.videoHeight || 480;
       stage.style.aspectRatio = `${kanvas.width}/${kanvas.height}`;
       videoTerakhir = -1;
-      inferensiPoseTerakhir = 0;
-      landmarkPoseTerakhir = null;
       resetDeteksi();
       window.OPERATION_SURABAYA_POSE_DETECTOR_READY = true;
       mulaiSesi();
@@ -850,60 +814,18 @@ export function buatPoseHeal(opsi) {
     fase = 'TUTUP'; gerakan = null; pid = null; sesi = null;
     root.hidden = true;
     document.body.classList.remove('ph-open');
-    aturLayarPenuh(false);
     onTutup();
   }
 
-  // ── Layar penuh & keluar ────────────────────────────────────────
-  // Panel selalu memenuhi layar lewat CSS. Tombol ⛶ memakai Fullscreen API (menyembunyikan
-  // bilah alamat browser); tidak tersedia di iPhone, jadi tombolnya disembunyikan di sana.
-  const bisaFullscreen = !!(root.requestFullscreen || root.webkitRequestFullscreen);
-  const sedangFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-  function aturLayarPenuh(nyala) {
-    try {
-      if (nyala && !sedangFullscreen()) {
-        const minta = root.requestFullscreen || root.webkitRequestFullscreen;
-        const r = minta && minta.call(root, { navigationUI: 'hide' });
-        if (r && r.catch) r.catch(() => {});
-      } else if (!nyala && sedangFullscreen()) {
-        const keluar = document.exitFullscreen || document.webkitExitFullscreen;
-        const r = keluar && keluar.call(document);
-        if (r && r.catch) r.catch(() => {});
-      }
-    } catch (_e) {}
-  }
-  q('.ph-fs').hidden = !bisaFullscreen;
-  q('.ph-fs').addEventListener('click', () => aturLayarPenuh(!sedangFullscreen()));
-  const syncTombolFs = () => {
-    q('.ph-fs').textContent = sedangFullscreen() ? '🗗' : '⛶';
-    q('.ph-fs').title = sedangFullscreen() ? 'Keluar dari layar penuh' : 'Layar penuh';
-  };
-  document.addEventListener('fullscreenchange', syncTombolFs);
-  document.addEventListener('webkitfullscreenchange', syncTombolFs);
-
-  /** Tombol Keluar: minta konfirmasi bila sesi masih berjalan (sisa gerakan akan batal). */
-  function keluar() {
-    if (FASE_AKTIF.includes(fase) && fase !== 'ACAK') {
-      const ok = window.confirm('Keluar dari mode heal? Gerakan yang belum selesai akan dibatalkan (HP yang sudah didapat tetap tersimpan).');
-      if (!ok) return;
-    }
-    tutup();
-  }
-
   // ── Event ───────────────────────────────────────────────────────
-  q('.ph-close').addEventListener('click', keluar);
+  q('.ph-close').addEventListener('click', tutup);
   q('.ph-flip').addEventListener('click', balikKamera);
   labelFlip();
   q('.ph-tut-skip').addEventListener('click', () => { if (fase === 'TUTORIAL') keBersiap(); });
-  q('.ph-roll-go').addEventListener('click', () => {
-    if (fase !== 'RENCANA') return;
-    if (window.matchMedia('(pointer: coarse)').matches) aturLayarPenuh(true);
-    mulaiGerakan();
-  });
+  q('.ph-roll-go').addEventListener('click', () => { if (fase === 'RENCANA') mulaiGerakan(); });
   q('.ph-again').addEventListener('click', () => { if (fase === 'RINGKASAN' && pose && stream) mulaiSesi(); });
   q('.ph-done').addEventListener('click', tutup);
-  // Esc: bila sedang layar penuh, browser keluar dari layar penuh dulu; Esc berikutnya = Keluar
-  document.addEventListener('keydown', e => { if (terbuka && e.key === 'Escape' && !sedangFullscreen()) keluar(); });
+  document.addEventListener('keydown', e => { if (terbuka && e.key === 'Escape') tutup(); });
   window.addEventListener('pagehide', tutup);
 
   return {

@@ -9,7 +9,7 @@ const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
 const lokasi = (p) => new URL(p, import.meta.url).href;
 
 export const WARNA = {
-  hijau: "#00ff00", kuning: "#ffdc00", abu: "#c8c8c8", oranye: "#ff8c00", merah: "#ff3030",
+  hijau: "#00ff00", kuning: "#000000", abu: "#c8c8c8", oranye: "#ff8c00", merah: "#ff3030",
   putih: "#ffffff", biru: "#00e5ff",
 };
 const AMBANG_VIS = 0.5;

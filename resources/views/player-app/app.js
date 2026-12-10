@@ -75,13 +75,7 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    let errMsg = body.detail || body.message || `HTTP ${response.status}`;
-    if (Array.isArray(errMsg)) {
-      errMsg = errMsg.map((e) => e.msg || JSON.stringify(e)).join('; ');
-    } else if (typeof errMsg === 'object') {
-      errMsg = errMsg.message || errMsg.msg || JSON.stringify(errMsg);
-    }
-    throw new Error(errMsg);
+    throw new Error(body.detail || body.message || `HTTP ${response.status}`);
   }
 
   return body;
@@ -586,19 +580,18 @@ function syncEnemyTargets(playersList = []) {
   updateShootButtonReadiness();
 }
 
-function getOrCreateWeaponBox() {
+function getOrCreatePlateBox() {
   const gunBox = $('gunBox');
-  if (!gunBox || !gunBox.parentElement) return { weaponBox: null, weaponLabel: null };
-  let weaponBox = $('weaponBox');
-  if (!weaponBox) {
-    weaponBox = gunBox.cloneNode(true);
-    weaponBox.id = 'weaponBox';
-    weaponBox.classList.remove('ghost');
-    const lbl = weaponBox.querySelector('#gunBoxLabel');
-    if (lbl) lbl.id = 'weaponBoxLabel';
-    gunBox.parentElement.appendChild(weaponBox);
+  if (!gunBox || !gunBox.parentElement) return { plateBox: null, plateLabel: null };
+  let plateBox = $('plateBox');
+  if (!plateBox) {
+    plateBox = gunBox.cloneNode(true);
+    plateBox.id = 'plateBox';
+    const lbl = plateBox.querySelector('#gunBoxLabel');
+    if (lbl) lbl.id = 'plateBoxLabel';
+    gunBox.parentElement.appendChild(plateBox);
   }
-  return { weaponBox, weaponLabel: $('weaponBoxLabel') };
+  return { plateBox, plateLabel: $('plateBoxLabel') };
 }
 
 function renderGunDetectionOverlay(detection) {
@@ -634,26 +627,8 @@ function renderGunDetectionOverlay(detection) {
         : `${targetPlate.team_code} #${targetPlate.nomor}`;
     } else boxEl.classList.add('hidden');
   }
-
-  const { weaponBox, weaponLabel } = getOrCreateWeaponBox();
-  const gunCoord = requireGun ? detection?.box : null;
-  if (weaponBox) {
-    if (gunCoord) {
-      weaponBox.classList.remove('hidden', 'ghost');
-      weaponBox.style.left = `${Math.max(0, Math.min(100, gunCoord.x * 100))}%`;
-      weaponBox.style.top = `${Math.max(0, Math.min(100, gunCoord.y * 100))}%`;
-      weaponBox.style.width = `${Math.max(2, Math.min(100, gunCoord.w * 100))}%`;
-      weaponBox.style.height = `${Math.max(2, Math.min(100, gunCoord.h * 100))}%`;
-      weaponBox.style.borderColor = '#facc15';
-      if (weaponLabel) {
-        weaponLabel.textContent = 'GUN';
-        weaponLabel.style.background = '#facc15';
-        weaponLabel.style.color = '#0f172a';
-      }
-    } else {
-      weaponBox.classList.add('hidden');
-    }
-  }
+  const { plateBox: duplicatePlateBox } = getOrCreatePlateBox();
+  if (duplicatePlateBox) duplicatePlateBox.classList.add('hidden');
 
   if (statusEl) {
     statusEl.classList.toggle('locked', isReadyToFire);
@@ -763,63 +738,37 @@ function updateShootButtonReadiness() {
     return;
   }
   if (shootCooldown) return;
-
-  const isFresh = Boolean(latestGunDetection.updatedAt && (Date.now() - latestGunDetection.updatedAt) < 4500);
+  const selectedTargetId = $('targetSelect')?.value || '';
+  const isFresh = (Date.now() - latestGunDetection.updatedAt) < 4000;
   const targetPlate = latestGunDetection.plat?.target_plate || null;
-  const plateTeam = String(targetPlate?.team_code || '').trim().toUpperCase();
-  const plateNum = Number(targetPlate?.nomor);
-  const myTeam = String(window.currentPlayerTeam || '').trim().toUpperCase();
-  const isTeammate = latestGunDetection.relation === 'teammate' || Boolean(plateTeam && myTeam && plateTeam === myTeam);
+  const isTeammate = latestGunDetection.relation === 'teammate';
   const requireGun = latestGunDetection.require_gun !== false;
   const gunOk = !requireGun || Boolean(latestGunDetection.gun_detected);
-
-  const sameSlotPlayer = (targetPlate && plateTeam && !Number.isNaN(plateNum))
-    ? (latestMatchPlayers || []).find((p) =>
-        String(p.team_code || '').trim().toUpperCase() === plateTeam &&
-        Number(p.player_number) === plateNum
-      )
-    : null;
-  const isTargetEliminated = Boolean(
-    sameSlotPlayer && (sameSlotPlayer.is_eliminated || Number(sameSlotPlayer.current_health ?? 100) <= 0)
-  );
-  const detectedTarget = (sameSlotPlayer && !isTargetEliminated) ? sameSlotPlayer : null;
-
-  if (detectedTarget && !isTeammate && $('targetSelect') && String($('targetSelect').value) !== String(detectedTarget.player_id)) {
-    $('targetSelect').value = detectedTarget.player_id;
-  }
-  const selectedTargetId = $('targetSelect')?.value || '';
+  const detectedTarget = findPlateTarget(targetPlate);
   const hasTarget = Boolean(selectedTargetId && detectedTarget && String(detectedTarget.player_id) === String(selectedTargetId));
   const ghostTarget = Boolean(cameraStream && isFresh && hasTarget && !isTeammate && ghostRemainingSeconds(detectedTarget) > 0);
   const canFire = Boolean(cameraStream && hasTarget && isFresh && targetPlate && !isTeammate && gunOk && !ghostTarget);
-
   // Target Ghost Mode: tombol tetap bisa ditekan, tetapi hanya menampilkan info (tidak mengirim tembakan)
   button.disabled = !canFire && !ghostTarget;
   button.classList.toggle('ready-to-fire', canFire);
   button.classList.toggle('ghost-target', ghostTarget);
   button.classList.toggle('no-target', !canFire && !ghostTarget);
   renderGhostTargetBanner(ghostTarget ? detectedTarget : null);
-
   const label = button.querySelector('.shoot-label');
   if (label && !label.textContent.startsWith('SHOT')) {
     label.textContent = !cameraStream
       ? 'NO CAM'
       : !isFresh
-        ? 'SYNCING...'
-        : !targetPlate
-          ? 'NO PLATE'
-          : isTeammate
-            ? 'TEAMMATE'
-            : !sameSlotPlayer
-              ? `NO ${plateTeam || '?'} #${targetPlate.nomor ?? '?'}`
-              : isTargetEliminated
-                ? 'ELIMINATED'
-                : !hasTarget
-                  ? 'NO TARGET'
-                  : ghostTarget
-                    ? 'GHOST'
-                    : !gunOk
-                      ? 'NO GUN'
-                      : 'FIRE';
+        ? 'SCANNING'
+        : isTeammate
+          ? 'TEAMMATE'
+          : !targetPlate || !hasTarget
+            ? 'NO PLATE'
+            : ghostTarget
+              ? 'GHOST'
+              : !gunOk
+                ? 'NO GUN'
+                : 'FIRE';
   }
 }
 
@@ -916,8 +865,6 @@ function stopGunDetectionLoop() {
     gunDetectHandle = null;
   }
   gunDetectInFlight = false;
-  lastSolidGun = { box: null, confidence: 0, at: 0 };
-  lastSolidPlate = { target_plate: null, relation: 'unknown', at: 0 };
   latestGunDetection = {
     detected: false,
     on_target: false,
@@ -1254,7 +1201,7 @@ function enterLobby(room, teamCode) {
   persistPortalContext('lobby');
 
   $('lobbyRoomCode').textContent = room.room_code || 'ROOM CODE UNAVAILABLE';
-  $('assignment').textContent = `${teamCode} TEAM${player.player_number ? ` · #${player.player_number}` : ''}`;
+  $('assignment').textContent = `${teamCode} TEAM`;
   $('assignment').className = 'assignment';
   $('assignment').style.borderColor = teamColor(teamCode);
   $('assignment').style.color = teamColor(teamCode);
@@ -1284,8 +1231,6 @@ async function joinRoom(roomCode, teamCode) {
         team_code: teamCode
       })
     });
-    const assignedNum = result?.join_result?.player_number ?? result?.join_result?.player?.player_number ?? null;
-    if (assignedNum != null) player.player_number = assignedNum;
     const refreshed = await api(`/api/rooms?status=waiting&search=${encodeURIComponent(roomCode.trim().toUpperCase())}&page=1&page_size=10`);
     const room = (refreshed.data || []).find(item => item.room_code === roomCode.trim().toUpperCase());
     if (!room) throw new Error('Berhasil join, tetapi data room tidak ditemukan. Refresh Room Browser.');
@@ -1332,8 +1277,6 @@ $('createRoomBtn').addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify(payload)
     });
-    const assignedNum = result?.host?.player_number ?? result?.host?.player?.player_number ?? null;
-    if (assignedNum != null) player.player_number = assignedNum;
     showRoomHint('createRoomHint', `Room dibuat. Kode: ${result.room.room_code}`);
     enterLobby(result.room, payload.team_code);
   } catch (error) {
@@ -1451,7 +1394,7 @@ async function refreshLobby() {
         const p = item.player || {};
         const tr = document.createElement('tr');
         const n = document.createElement('td');
-        n.textContent = String(p.player_number ?? item.player_number ?? (index + 1)).padStart(2, '0');
+        n.textContent = String(index + 1).padStart(2, '0');
         const name = document.createElement('td');
         const strong = document.createElement('strong');
         strong.textContent = p.full_name || p.username || 'Unknown';
@@ -1475,15 +1418,10 @@ async function refreshLobby() {
       if (players.some(item => item.player?.id === player.id)) ownTeam = team;
     });
 
-    const ownEntry = ownTeam ? (ownTeam.players || []).find(item => item.player?.id === player.id) : null;
-    const ownNumber = ownEntry?.player?.player_number ?? ownEntry?.player_number ?? null;
-    if (ownNumber != null) player.player_number = ownNumber;
-
     const teamCode = ownTeam?.team_code || window.currentPlayerTeam || 'UNKNOWN';
-    $('assignment').textContent = teamCode === 'UNKNOWN' ? 'NOT ASSIGNED' : `${teamCode} TEAM${player.player_number ? ` · #${player.player_number}` : ''}`;
+    $('assignment').textContent = teamCode === 'UNKNOWN' ? 'NOT ASSIGNED' : `${teamCode} TEAM`;
     $('assignment').style.color = ownTeam?.team_color || '';
     $('assignment').style.borderColor = ownTeam?.team_color || '';
-    $('lobbyWelcome').textContent = `${player.player_number ? `#${player.player_number} · ` : ''}${player.full_name} (@${player.username})`;
     $('lobbyState').textContent = result.match.status.toUpperCase();
     $('operationStatus').textContent = result.match.status.toUpperCase();
 
@@ -1986,19 +1924,6 @@ async function refreshGameplayHealth() {
 
     const hp = Number(health.current_health);
     const maxHp = Number(health.max_health);
-    if (lastOwnPlayerMatchId === match?.id && lastOwnPlayerHp !== null && hp < lastOwnPlayerHp) {
-      const dmgTaken = lastOwnPlayerHp - hp;
-      playCombatSfx('damaged');
-      flashDamageScreen();
-      showCombatHudBanner({
-        kind: 'damaged',
-        title: 'TERTEMBAK!',
-        detail: `-${dmgTaken} HP (${Math.max(0, hp)}/${maxHp})`
-      });
-      navigator.vibrate?.([140, 60, 140]);
-    }
-    lastOwnPlayerMatchId = match?.id || null;
-    lastOwnPlayerHp = hp;
     const percentage = maxHp > 0 ? Math.max(0, Math.min(100, (hp / maxHp) * 100)) : 0;
 
     const fill = $('gameplayHealthFill');
@@ -2278,7 +2203,6 @@ async function returnToLobbyAfterMatch({
     $('roomPanel').classList.remove('hidden');
 
     match = null;
-    if (player) player.player_number = null;
     window.currentPlayerTeam = null;
     latestMatchPlayers = [];
     persistPortalContext('rooms');
@@ -2500,7 +2424,7 @@ async function attachQrZoom(scanner) {
 // sama untuk tombol TEMBAK BASE (BASE_LOCK_HOLD_MS).
 // ==========================================
 const QR_LOCK_HOLD_MS = 1800;
-const QR_SCAN_MIN_FPS = 10;                  // selaras dengan konfigurasi scanner; kurangi kerja kamera tanpa mengubah alur scan
+const QR_SCAN_MIN_FPS = 15;                  // lebih sering membaca → QR sekejap lebih mudah tertangkap
 
 function qrLockLabel(text) {
   const t = String(text || '').trim();
@@ -2755,28 +2679,6 @@ async function stopGhostQrScanner(restartGameplay = true) {
   }
 }
 
-/** Popup besar saat treasure QR ditolak; tetap tampil walau scanner sudah ditutup. */
-let treasureNoticeTimer = 0;
-function showTreasureNotice(title, message) {
-  let el = $('treasureNotice');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'treasureNotice';
-    el.className = 'treasure-notice';
-    el.setAttribute('role', 'alertdialog');
-    el.innerHTML = '<div class="treasure-notice-box"><span class="treasure-notice-icon">⛔</span>'
-      + '<strong></strong><p></p><button type="button">OK, MENGERTI</button></div>';
-    document.body.appendChild(el);
-    el.querySelector('button').addEventListener('click', () => el.classList.add('hidden'));
-  }
-  el.querySelector('strong').textContent = title;
-  el.querySelector('p').textContent = message;
-  el.classList.remove('hidden');
-  if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
-  clearTimeout(treasureNoticeTimer);
-  treasureNoticeTimer = setTimeout(() => el.classList.add('hidden'), 8000);
-}
-
 async function processGhostQrPayload(qrPayload) {
   if (!player || !match || ghostQrBusy) return;
   ghostQrBusy = true;
@@ -2789,21 +2691,12 @@ async function processGhostQrPayload(qrPayload) {
     $('ghostQrModalStatus').textContent = result.message || 'Ghost Mode berhasil diaktifkan.';
     appendGameplayEvent(`${String(result.feature || 'ghost_mode').toUpperCase()} AKTIF · ${result.duration_seconds || 0} DETIK`, 'special');
     renderGhostMode(result.ghost_mode_until);
-    // Scanner masih menyala 1,2 dtk: ghostQrBusy TETAP true sampai tertutup, agar QR yang sama
-    // tidak terbaca lagi lalu ditolak sebagai "sudah dipakai".
-    setTimeout(async () => {
-      try { await stopGhostQrScanner(true); } finally { ghostQrBusy = false; }
-    }, 1200);
+    setTimeout(() => stopGhostQrScanner(true), 1200);
   } catch (error) {
     $('ghostQrModalStatus').textContent = error.message || 'QR tidak dapat diproses.';
     $('ghostQrModalStatus').style.color = '#ff858a';
-    const pesan = error.message || 'QR tidak dapat diproses.';
-    const fitur = String(qrPayload).startsWith('OPS-ROVER:') ? 'ROVER' : 'GHOST MODE';
-    const sudahDipakai = /sudah.*(pakai|diambil)/i.test(pesan);
-    // popup hanya untuk QR yang memang sudah digunakan
-    if (sudahDipakai) showTreasureNotice(`${fitur} TIDAK DAPAT DIAKTIFKAN`, `QR ini sudah dipakai. (${pesan})`);
-    appendGameplayEvent(`${fitur} DITOLAK · ${sudahDipakai ? 'QR SUDAH DIPAKAI' : pesan}`, 'special');
     await stopGhostQrScanner(true);
+  } finally {
     ghostQrBusy = false;
   }
 }
@@ -3047,14 +2940,11 @@ async function fireAtBase() {
   }
   baseAttackBusy = true;
   updateBaseAttackLock();
-  playCombatSfx('shoot');
   try {
     const result = await api(`/api/matches/${match.id}/base/attack`, {
       method: 'POST',
       body: JSON.stringify({ player_id: player.id, qr_payload: baseAttackPayload })
     });
-  playCombatSfx('hit');
-
     const base = baseRow(result.defender_team_code);
     if (base) { base.base_health = result.base_health; base.destroyed = result.destroyed; }
     renderBaseAttackHp(result.base_health, result.base_max_health);
@@ -3181,145 +3071,6 @@ async function openPoseHeal(stationPayload) {
 // GAMEPLAY SHOOT ACTION (VALIDATED WITH WEAPON + PLATE + TEAM CHECK)
 // ==========================================
 
-let lastOwnPlayerHp = null;
-let lastOwnPlayerMatchId = null;
-let combatHudTimer = null;
-
-function playCombatSfx(type = 'shoot') {
-  const ctx = getBaseAlarmAudio();
-  if (!ctx) return;
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  const t0 = ctx.currentTime;
-  const master = ctx.createGain();
-  master.gain.value = 0.22;
-  master.connect(ctx.destination);
-
-  if (type === 'shoot') {
-    // Suara tembakan taktis langsung saat tombol ditekan
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(760, t0);
-    osc.frequency.exponentialRampToValueAtTime(130, t0 + 0.14);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.9, t0);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
-    osc.connect(g).connect(master);
-    osc.start(t0);
-    osc.stop(t0 + 0.16);
-    return;
-  }
-
-  if (type === 'hit') {
-    // Bunyi hit-marker ganda saat tembakan dikonfirmasi masuk
-    [1180, 1620].forEach((freq, idx) => {
-      const start = t0 + idx * 0.065;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.85, start);
-      g.gain.exponentialRampToValueAtTime(0.001, start + 0.075);
-      osc.connect(g).connect(master);
-      osc.start(start);
-      osc.stop(start + 0.08);
-    });
-    return;
-  }
-
-  if (type === 'damaged') {
-    // Bunyi peringatan saat diri sendiri tertembak
-    const osc = ctx.createOscillator();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(240, t0);
-    osc.frequency.exponentialRampToValueAtTime(95, t0 + 0.24);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(1, t0);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
-    osc.connect(g).connect(master);
-    osc.start(t0);
-    osc.stop(t0 + 0.27);
-  }
-}
-
-function flashDamageScreen() {
-  const stage = document.querySelector('#gameplayPanel .camera-stage') || $('gameplayPanel');
-  if (!stage) return;
-  let flash = $('playerDamageFlash');
-  if (!flash) {
-    flash = document.createElement('div');
-    flash.id = 'playerDamageFlash';
-    Object.assign(flash.style, {
-      position: 'absolute',
-      inset: '0',
-      pointerEvents: 'none',
-      zIndex: '28',
-      boxShadow: 'inset 0 0 70px rgba(255, 42, 62, 0.85)',
-      background: 'rgba(255, 30, 50, 0.14)',
-      opacity: '0',
-      transition: 'opacity 0.35s ease-out'
-    });
-    stage.appendChild(flash);
-  }
-  flash.style.transition = 'none';
-  flash.style.opacity = '1';
-  void flash.offsetWidth;
-  flash.style.transition = 'opacity 0.35s ease-out';
-  flash.style.opacity = '0';
-}
-
-function showCombatHudBanner({ kind = 'hit', title = '', detail = '' } = {}) {
-  const stage = document.querySelector('#gameplayPanel .camera-stage') || $('gameplayPanel');
-  if (!stage) return;
-  let el = $('combatHudBanner');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'combatHudBanner';
-    Object.assign(el.style, {
-      position: 'absolute',
-      left: '50%',
-      bottom: '56px',
-      transform: 'translateX(-50%)',
-      zIndex: '29',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      padding: '7px 14px',
-      borderRadius: '8px',
-      backdropFilter: 'blur(6px)',
-      fontFamily: '"DM Mono", monospace',
-      fontSize: '12px',
-      letterSpacing: '0.06em',
-      whiteSpace: 'nowrap',
-      pointerEvents: 'none',
-      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.45)',
-      transition: 'opacity 0.2s ease'
-    });
-    el.innerHTML = '<strong class="combat-hud-title"></strong><span class="combat-hud-detail"></span>';
-    stage.appendChild(el);
-  }
-
-  const isHit = kind === 'hit';
-  el.style.background = isHit ? 'rgba(7, 26, 36, 0.88)' : 'rgba(46, 10, 16, 0.9)';
-  el.style.border = isHit ? '1px solid rgba(0, 255, 136, 0.7)' : '1px solid rgba(255, 77, 90, 0.85)';
-  el.style.color = isHit ? '#d1fae5' : '#ffe4e6';
-
-  const titleEl = el.querySelector('.combat-hud-title');
-  const detailEl = el.querySelector('.combat-hud-detail');
-  if (titleEl) {
-    titleEl.textContent = title;
-    titleEl.style.color = isHit ? '#00ff88' : '#ff6b78';
-  }
-  if (detailEl) detailEl.textContent = detail;
-
-  el.classList.remove('hidden');
-  el.style.opacity = '1';
-  if (combatHudTimer) clearTimeout(combatHudTimer);
-  combatHudTimer = setTimeout(() => {
-    el.style.opacity = '0';
-    setTimeout(() => el.classList.add('hidden'), 200);
-  }, 2000);
-}
-
 async function sendShootEvent() {
   const button = $('shootBtn');
   const targetPlayerId = $('targetSelect')?.value || '';
@@ -3335,6 +3086,7 @@ async function sendShootEvent() {
     return;
   }
   if (ghostRemainingSeconds(detectedTarget) > 0) {
+    // Target kebal: jangan kirim tembakan, cukup beri tahu penembak
     renderGhostTargetBanner(detectedTarget, { pulse: true });
     navigator.vibrate?.([40, 40, 40]);
     if ($('gunStatus')) { $('gunStatus').textContent = 'PLAYER INI SEDANG GHOST MODE · TIDAK BISA DITEMBAK'; $('gunStatus').style.color = '#55cdff'; }
@@ -3342,7 +3094,6 @@ async function sendShootEvent() {
   }
   shootCooldown = true;
   button.disabled = true;
-  playCombatSfx('shoot');
   const shootLabel = button.querySelector('.shoot-label');
   if (shootLabel) shootLabel.textContent = 'FIRING...';
   try {
@@ -3356,23 +3107,16 @@ async function sendShootEvent() {
         ...(shotImage ? { image: shotImage } : {})
       })
     });
-    const dmg = result.damage_applied ?? result.weapon_damage ?? 10;
-    if (shootLabel) shootLabel.textContent = result.blocked_by_ghost_mode ? 'GHOST BLOCKED' : `SHOT · -${dmg} HP`;
+    if (shootLabel) shootLabel.textContent = result.blocked_by_ghost_mode ? 'GHOST BLOCKED' : `SHOT · -${result.damage_applied ?? result.weapon_damage ?? 10} HP`;
     if (result.blocked_by_ghost_mode) {
+      // Ghost Mode baru aktif sebelum data /health terbaru diterima
       const row = latestMatchPlayers.find((p) => String(p.player_id) === String(result.target_player_id)) || detectedTarget;
       if (row && result.ghost_mode_remaining_seconds) {
+        // disimpan relatif terhadap waktu /health terakhir (lihat ghostRemainingSeconds)
         const sinceFetch = latestHealthFetchedAt ? (Date.now() - latestHealthFetchedAt) / 1000 : 0;
         row.ghost_mode_remaining_seconds = Number(result.ghost_mode_remaining_seconds) + sinceFetch;
       }
       renderGhostTargetBanner(row, { pulse: true, message: result.message });
-   } else {
-      const isKill = Boolean(result.target_eliminated || (result.target_health !== undefined && Number(result.target_health) <= 0));
-      playCombatSfx('hit');
-      showCombatHudBanner({
-        kind: 'hit',
-        title: isKill ? 'ELIMINATED!' : 'HIT!',
-        detail: `${detectedTarget.team_code} #${detectedTarget.player_number} (-${dmg} HP)`
-      });
     }
     await refreshGameplayHealth();
   } catch (error) {
@@ -3800,7 +3544,6 @@ $('leaveTeamBtn').addEventListener('click', async () => {
     document.body.classList.remove('in-gameplay');
 
     match = null;
-    if (player) player.player_number = null;
     window.currentPlayerTeam = null;
     latestMatchPlayers = [];
     persistPortalContext('rooms');
@@ -3880,14 +3623,12 @@ function resetPortal(message) {
 let authStream = null;
 let isWebcamReady = false;
 let faceTrackerHandle = null;
-let faceDetectionInFlight = false;
 let isFaceApiLoaded = false;
 
 // Lepaskan kamera yang dipakai face login supaya kamera gameplay bisa dibuka.
 // Di Android, getUserMedia kedua akan gagal (NotReadableError) bila stream pertama masih aktif.
 function stopAuthCamera() {
   if (faceTrackerHandle) { clearInterval(faceTrackerHandle); faceTrackerHandle = null; }
-  faceDetectionInFlight = false;
   if (authStream) {
     authStream.getTracks().forEach(track => track.stop());
     authStream = null;
@@ -3913,11 +3654,10 @@ function startFaceTracking() {
   const badge = $('faceBadge');
   if (!video || !overlay) return;
   if (faceTrackerHandle) { clearInterval(faceTrackerHandle); faceTrackerHandle = null; }
-  faceDetectionInFlight = false;
   const ctx = overlay.getContext('2d');
 
   faceTrackerHandle = setInterval(async () => {
-    if (!authStream || video.paused || video.ended || video.videoWidth === 0 || faceDetectionInFlight) return;
+    if (!authStream || video.paused || video.ended || video.videoWidth === 0) return;
     if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
       overlay.width = video.videoWidth;
       overlay.height = video.videoHeight;
@@ -3925,7 +3665,6 @@ function startFaceTracking() {
     ctx.clearRect(0, 0, overlay.width, overlay.height);
 
     if (typeof faceapi !== 'undefined' && isFaceApiLoaded) {
-      faceDetectionInFlight = true;
       try {
         const detection = await faceapi.detectSingleFace(video);
         if (detection && detection.box) {
@@ -3957,13 +3696,9 @@ function startFaceTracking() {
           badge.textContent = 'MENCARI WAJAH...';
           badge.className = 'face-status-badge scanning';
         }
-      } catch (_) {
-        // Kegagalan satu frame tidak menghentikan pelacakan berikutnya.
-      } finally {
-        faceDetectionInFlight = false;
-      }
+      } catch (_) {}
     }
-  }, 300);
+  }, 150);
 }
 
 function captureWebcamFrameBase64() {
@@ -4051,38 +3786,36 @@ function setupFaceAuthEvents() {
   if (regBtn) {
     regBtn.onclick = async () => {
       if (!authStream) await requestCameraAccess();
+      const player_number = $('playerNumber') ? Number($('playerNumber').value) : NaN;
       const username = $('playerName') ? $('playerName').value.trim() : '';
       const full_name = $('fullName') ? $('fullName').value.trim() : '';
       const email = $('playerEmail') ? $('playerEmail').value.trim() : '';
 
+      if (!Number.isInteger(player_number) || player_number < 1 || player_number > 10) {
+        setHint('registerHint', 'Player ID wajib berupa angka 1 sampai 10.', true);
+        return;
+      }
       if (!username || !full_name) {
         setHint('registerHint', 'Username dan Nama Lengkap wajib diisi.', true);
         return;
       }
+      const snapshot = captureWebcamFrameBase64();
+      if (!snapshot) {
+        setHint('registerHint', 'Kamera belum siap!', true);
+        return;
+      }
 
       regBtn.disabled = true;
-      setHint('registerHint', 'Memindai 3 frame wajah untuk akurasi biometrik...');
+      setHint('registerHint', 'Mengekstrak biometrik wajah & mendaftarkan akun...');
       try {
-        const frames = [];
-        for (let i = 0; i < 3; i += 1) {
-          const frame = captureWebcamFrameBase64();
-          if (frame) frames.push(frame);
-          if (i < 2) await new Promise(resolve => setTimeout(resolve, 120));
-        }
-        if (!frames.length) {
-          setHint('registerHint', 'Kamera belum siap!', true);
-          return;
-        }
-
-        setHint('registerHint', 'Mengekstrak biometrik wajah & mendaftarkan akun...');
         await api('/api/players/register', {
           method: 'POST',
           body: JSON.stringify({
+            player_number,
             username,
             full_name,
             email: email || undefined,
-            image_base64: frames[0],
-            images_base64: frames
+            image_base64: snapshot
           })
         });
         setHint('loginHint', 'Registrasi wajah berhasil! Silakan langsung login dengan wajah.');

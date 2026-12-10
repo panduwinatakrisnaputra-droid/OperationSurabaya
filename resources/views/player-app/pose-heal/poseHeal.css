@@ -10,7 +10,7 @@
   --line:  #263342;
   --ok:    #4cc27f;
   --bad:   #ff6b6b;
-  --gold:  #f0b72f;
+  --gold:  #000000;
   color: var(--fg);
   font-family: Inter, Arial, sans-serif;
 }
@@ -25,87 +25,52 @@
 .ph .m   { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .ph .m i { display: block; height: 100%; background: var(--ok); transition: width .3s; }
 
-/* ── Panel Pose Detection for Heal: LAYAR PENUH ──
-   Kolom flex setinggi layar: bilah atas (Keluar · judul · HP · ⛶), panggung kamera
-   mengisi sisa ruang, bilah bawah (status + 2 gerakan). Tanpa scroll. */
+/* ── Panel Pose Detection for Heal ── */
 body.ph-open { overflow: hidden; }
 .ph {
   position: fixed; inset: 0; z-index: 10050;   /* di atas modal QR Player Portal (10000) */
-  background: #000;
-  display: flex;
-  height: 100vh; height: 100dvh;
+  background: rgba(0,0,0,.6);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 16px; overflow-y: auto;
 }
 .ph[hidden] { display: none; }
 .ph-box {
-  flex: 1; min-width: 0; min-height: 0;
-  display: flex; flex-direction: column;
-  background: var(--bg); color: var(--fg);
-  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-           max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  gap: 8px;
+  width: 100%; max-width: 1180px;
+  background: var(--card); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px;
 }
-.ph-top { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
-.ph-box > * { min-width: 0; }
-.ph-head { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
-.ph-head h2 { margin: 0; font-size: 16px; line-height: 1.2; }
-.ph-kicker { color: var(--ok); font-weight: 700; letter-spacing: .08em; font-size: 10px; }
-.ph-who { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Tombol Keluar: selalu terlihat, merah, mudah ditekan */
-.ph .ph-close {
-  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
-  background: var(--bad); color: #fff; border: 0; border-radius: 9px;
-  font-size: 15px; font-weight: 800; padding: 9px 14px; min-height: 42px;
-  box-shadow: 0 2px 10px rgba(255,107,107,.35);
-}
-.ph .ph-close:hover { filter: brightness(1.1); }
-.ph .ph-fs { flex: 0 0 auto; font-size: 18px; min-width: 42px; min-height: 42px; padding: 4px 8px; }
-.ph .ph-fs[hidden] { display: none; }
-.ph-hp { display: flex; gap: 8px; align-items: center; flex: 1 1 140px; min-width: 110px; margin: 0; }
+.ph-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.ph-head h2 { margin: 0; font-size: 17px; }
+.ph-kicker { color: var(--ok); font-weight: 700; letter-spacing: .08em; font-size: 11px; }
+.ph-who { color: var(--muted); font-size: 12px; }
+.ph-close { font-size: 20px; line-height: 1; padding: 4px 11px; }
+.ph-hp { display: flex; gap: 10px; align-items: center; margin: 10px 0; }
 .ph-hp .m { flex: 1; height: 10px; border-radius: 5px; }
 .ph-hp b { font-size: 12px; white-space: nowrap; }
-@media (max-width: 560px) {
-  .ph-top { flex-wrap: wrap; row-gap: 6px; }
-  .ph-head { flex: 1 1 0; }
-  .ph-kicker { display: none; }
-  .ph-hp { order: 9; flex-basis: 100%; }
-  .ph .ph-close span { display: none; }
-  .ph .ph-close { font-size: 18px; padding: 8px 13px; }
+/* Layar lebar: kamera kiri, status + tombol gerakan kanan (tanpa scroll).
+   Layar sempit (HP): tombol di bawah kamera, kamera dibatasi tingginya. */
+.ph-main { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 900px) {
+  .ph-main { grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); align-items: start; }
+  .ph-side .ph-status { margin-top: 0; }
 }
-
 .ph-stage {
-  position: relative; flex: 1 1 auto; min-height: 0;
-  background: #000; border-radius: 10px; overflow: hidden;
-  outline: 4px solid transparent; outline-offset: -4px; transition: outline-color .15s;
+  position: relative; background: #000; border-radius: 10px; overflow: hidden;
+  aspect-ratio: 4/3; max-height: 70vh;
+  outline: 4px solid transparent; transition: outline-color .15s;
 }
+@media (max-width: 899px) { .ph-stage { max-height: 48vh; } }
 .ph-stage.ok { outline-color: var(--ok); }
 .ph-stage.no { outline-color: var(--bad); }
-.ph-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
+.ph-canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
 .ph-flip {
   position: absolute; top: 8px; right: 8px; z-index: 3;
-  background: rgba(0,0,0,.6) !important; color: #fff; border-color: rgba(255,255,255,.35) !important;
+  background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.35);
   font-size: 12px; font-weight: 600;
-}
-.ph-bottom {
-  flex: 0 0 auto; display: flex; gap: 10px; align-items: stretch;
-}
-.ph-bottom .ph-status { flex: 1 1 0; margin: 0; display: flex; align-items: center; min-width: 0; }
-.ph-bottom .ph-plan { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
-.ph-bottom .ph-moves { display: flex; gap: 6px; }
-.ph-bottom .ph-move { padding: 6px 10px; }
-.ph-bottom .ph-move .no { width: 24px; height: 24px; font-size: 12px; }
-.ph-bottom .ph-move b { font-size: 13px; white-space: nowrap; }
-@media (max-width: 760px) {
-  .ph-bottom { flex-direction: column; gap: 6px; }
-  .ph-bottom .ph-status { padding: 6px 9px; font-size: 12px; }
-  .ph-bottom .ph-plan { justify-content: space-between; min-width: 0; }
-  .ph-bottom .ph-moves { flex: 1; min-width: 0; }
-  .ph-bottom .ph-move small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ph-bottom .ph-move { flex: 1 1 0; min-width: 0; }
-  .ph-bottom .ph-move b { overflow: hidden; text-overflow: ellipsis; }
 }
 .ph-flip:disabled { opacity: .45; cursor: not-allowed; }
 .ph-status {
-  margin: 0; padding: 8px 10px; border-radius: 6px; font-size: 13px;
+  margin: 10px 0; padding: 8px 10px; border-radius: 6px; font-size: 13px;
   background: rgba(31,157,85,.1); border-left: 3px solid var(--ok);
 }
 .ph-status.err { background: rgba(214,69,69,.1); border-left-color: var(--bad); }
@@ -135,7 +100,7 @@ body.ph-open { overflow: hidden; }
 .ph-move b { font-size: 14px; }
 .ph-move small { color: var(--muted); font-size: 11px; font-weight: 600; }
 .ph-move.acak b { color: var(--muted); letter-spacing: .2em; }
-.ph-move.active { border-color: var(--gold); background: rgba(240,183,47,.08); box-shadow: 0 0 0 1px var(--gold) inset; }
+.ph-move.active { border-color: var(--gold); background: rgba(0, 0, 0,.08); box-shadow: 0 0 0 1px var(--gold) inset; }
 .ph-move.active .no { background: var(--gold); color: #241800; animation: ph-denyut 1s ease-in-out infinite; }
 .ph-move.active small { color: var(--gold); }
 .ph-move.ok { border-color: var(--ok); background: rgba(76,194,127,.1); }
@@ -148,7 +113,7 @@ body.ph-open { overflow: hidden; }
 @keyframes ph-denyut { 50% { transform: scale(1.12); } }
 
 .ph-rules {
-  margin: 4px 0 0; max-width: 460px; text-align: left; padding: 10px 10px 10px 28px; border-radius: 8px;
+  margin: 10px 0 0; padding: 10px 10px 10px 28px; border-radius: 8px;
   background: rgba(255,255,255,.03); color: var(--muted); font-size: 12px; line-height: 1.6;
 }
 .ph-rules b { color: var(--fg); }
@@ -157,7 +122,7 @@ body.ph-open { overflow: hidden; }
 .ph-roll, .ph-sum {
   position: absolute; inset: 0; z-index: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 12px; padding: 18px; text-align: center; overflow-y: auto;
+  gap: 12px; padding: 18px; text-align: center;
   background: radial-gradient(circle at 50% 40%, rgba(20,40,30,.94), rgba(6,10,14,.97));
 }
 .ph-roll[hidden], .ph-sum[hidden] { display: none; }
@@ -175,7 +140,7 @@ body.ph-open { overflow: hidden; }
 .ph-slot.spin b { filter: blur(.6px); opacity: .75; }
 .ph-slot.landed { border-color: var(--ok); animation: ph-mendarat .45s cubic-bezier(.2,1.6,.4,1); }
 .ph-slot.landed .no { background: var(--ok); color: #04210f; }
-.ph-slot.landed b { color: #ffdc00; }
+.ph-slot.landed b { color: #000000; }
 @keyframes ph-mendarat { from { transform: scale(.86); } to { transform: scale(1); } }
 .ph-roll-note { margin: 0; color: #cfd8df; font-size: 13px; max-width: 420px; }
 .ph-roll-go, .ph-sum-actions .ph-again {
@@ -198,12 +163,12 @@ body.ph-open { overflow: hidden; }
 
 /* Tutorial (animasi sementara) */
 .ph-tut {
-  position: absolute; inset: 0; z-index: 1; background: #0a0e16; color: #fff;
+  position: absolute; inset: 0; z-index: 1; background: rgba(10,14,22,.94); color: #fff;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 6px; padding: 16px; text-align: center;
 }
 .ph-tut[hidden] { display: none; }
-.ph-tut-media { width: min(40%, 220px); }
+.ph-tut-media { width: min(40%, 180px); }
 .ph-tut-media video, .ph-tut-media img { width: 100%; border-radius: 8px; display: block; }
 /* Video animasi asli: isi sisa tinggi panel, rasio video tetap */
 .ph-tut-media.vid {
@@ -212,14 +177,12 @@ body.ph-open { overflow: hidden; }
 }
 .ph-tut-media.vid video { width: auto; height: 100%; max-width: 100%; object-fit: contain; background: #000; }
 .ph-tut-step { color: var(--gold); font-weight: 800; letter-spacing: .14em; font-size: 11px; }
-.ph-tut-nama { font-size: clamp(20px, 3.2vw, 30px); color: #ffdc00; }
+.ph-tut-nama { font-size: 20px; color: #000000; }
 .ph-tut-cara { margin: 0; max-width: 460px; font-size: 14px; }
 .ph-tut-note { color: #98a0b3; font-size: 11px; }
-.ph-tut-rep { color: var(--gold); font-weight: 700; font-size: 12px; letter-spacing: .06em; }
-.ph-tut-rep:empty, .ph-tut-note:empty { display: none; }
 .ph-tut-bar { width: min(80%, 320px); height: 6px; background: #2c3348; border-radius: 3px; overflow: hidden; }
 .ph-tut-bar i { display: block; height: 100%; width: 0; background: #4cc27f; }
-.ph .ph-tut-skip { margin-top: 6px; background: #4cc27f; color: #04210f; border: 0; font-weight: 800; padding: 11px 26px; font-size: 15px; }
+.ph-tut-skip { margin-top: 6px; background: #4cc27f; color: #04210f; border: 0; font-weight: 700; padding: 8px 18px; }
 @keyframes ph-isi { from { width: 0 } to { width: 100% } }
 
 .ph-stick { width: 100%; height: auto; }
