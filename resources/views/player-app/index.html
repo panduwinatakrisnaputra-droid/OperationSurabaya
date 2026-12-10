@@ -5,11 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-<<<<<<< HEAD
-  <link rel="stylesheet" href="style.css?v=26">
-=======
-  <link rel="stylesheet" href="style.css?v=27">
->>>>>>> 215bdc3 (Update Operation Surabaya)
+  <link rel="stylesheet" href="style.css?v=28">
   <link rel="stylesheet" href="pose-heal/poseHeal.css">
 </head>
 
@@ -135,6 +131,24 @@
 
           <!-- REGISTER -->
           <div id="registerFields" class="hidden">
+
+            <label for="playerNumber">PLAYER ID (ANGKA)</label>
+
+            <input
+              id="playerNumber"
+              type="number"
+              min="1"
+              max="10"
+              step="1"
+              inputmode="numeric"
+              placeholder="Contoh: 12"
+              autocomplete="off"
+              required
+            >
+
+            <p class="hint">
+              Gunakan Player ID 1–10. Nomor yang sama boleh dipakai oleh tim Red dan Blue, tetapi tidak boleh ganda dalam tim yang sama pada satu match.
+            </p>
 
             <label for="playerName">USERNAME</label>
 
@@ -1306,11 +1320,7 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-<<<<<<< HEAD
-  <script src="app.js?v=24"></script>
-=======
   <script src="app.js?v=23"></script>
->>>>>>> 215bdc3 (Update Operation Surabaya)
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
