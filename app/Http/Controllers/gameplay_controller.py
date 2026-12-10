@@ -1,3 +1,4 @@
+import threading
 import asyncio
 import time
 import math
@@ -1694,8 +1695,17 @@ def complete_base_shutdown(match_id: str, data: BaseShutdownRequest):
 # GHOST MODE CONTROLLERS
 # ==========================================
 
+# Mengunci cek "sudah dipakai?" + insert scan agar dua pemain yang memindai QR yang sama
+# hampir bersamaan tidak sama-sama lolos (satu proses server).
+_treasure_scan_lock = threading.Lock()
+
+
 def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
-    """Aktifkan Ghost Mode melalui QR treasure; satu kali per pemain per pertandingan."""
+    """Aktifkan Ghost Mode / Rover melalui QR treasure.
+
+    Tiap QR (GM-001..GM-006, RV-001) hanya berlaku SEKALI per pertandingan untuk SEMUA
+    pemain: setelah diambil satu pemain, QR itu hangus sampai pertandingan berikutnya.
+    """
     try:
         match_response = (supabase.table("matches").select("id, status")
             .eq("id", match_id).limit(1).execute())
@@ -1704,7 +1714,7 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
         if match_response.data[0].get("status") != "active":
             raise HTTPException(status_code=400, detail="Ghost Mode hanya dapat diambil saat pertandingan aktif")
 
-        # Ghost Mode (OPS-GHOST-MODE:GM-001) atau Rover (OPS-ROVER:RV-001); Rover memakai
+        # Ghost Mode (OPS-GHOST-MODE:GM-001 s.d. GM-006) atau Rover (OPS-ROVER:RV-001); Rover memakai
         # mekanisme yang sama, stationnya juga terdaftar di ghost_mode_stations.
         payload = data.qr_payload.strip()
         prefix = next((p for p in ("OPS-GHOST-MODE:", ROVER_QR_PREFIX) if payload.startswith(p)), None)
@@ -1732,30 +1742,34 @@ def activate_ghost_mode_qr(match_id: str, data: GhostModeScanRequest):
         if member.get("is_eliminated") or member.get("player_status") == "eliminated":
             raise HTTPException(status_code=400, detail=f"Pemain tereliminasi tidak dapat mengambil {feature}")
 
-        now = datetime.now(timezone.utc)
-        current_until = member.get("ghost_mode_until")
-        if current_until:
-            try:
-                expiry = datetime.fromisoformat(str(current_until).replace("Z", "+00:00"))
-                if expiry > now:
-                    raise HTTPException(status_code=409, detail="Mode kebal (Ghost Mode / Rover) masih aktif")
-            except ValueError:
-                pass
-
-        # Rover: tiap station hanya SEKALI per pertandingan untuk SEMUA pemain
-        if is_rover:
+        # Tiap QR (Ghost Mode maupun Rover) hanya SEKALI per pertandingan untuk SEMUA pemain
+        with _treasure_scan_lock:
             taken = (supabase.table("ghost_mode_scans")
                 .select("player_id")
                 .eq("match_id", match_id).eq("station_code", station_code).limit(1).execute().data or [])
             if taken:
-                raise HTTPException(status_code=409, detail=f"Rover {station_code} sudah dipakai pemain lain pada pertandingan ini")
+                by_self = str(taken[0].get("player_id")) == str(data.player_id)
+                raise HTTPException(
+                    status_code=409,
+                    detail=(f"QR {feature} {station_code} sudah kamu pakai pada pertandingan ini" if by_self
+                            else f"QR {feature} {station_code} sudah dipakai pemain lain pada pertandingan ini. Cari QR {feature} lainnya!"))
+            # dicek SETELAH "sudah dipakai" agar scan ulang QR yang sama memberi pesan yang tepat
+            now = datetime.now(timezone.utc)
+            current_until = member.get("ghost_mode_until")
+            if current_until:
+                try:
+                    expiry = datetime.fromisoformat(str(current_until).replace("Z", "+00:00"))
+                    if expiry > now:
+                        raise HTTPException(status_code=409, detail="Mode kebal (Ghost Mode / Rover) masih aktif")
+                except ValueError:
+                    pass
 
-        try:
-            supabase.table("ghost_mode_scans").insert({
-                "match_id": match_id, "player_id": data.player_id, "station_code": station_code
-            }).execute()
-        except Exception:
-            raise HTTPException(status_code=409, detail=f"Treasure {feature} ini sudah pernah diambil pada pertandingan ini")
+            try:
+                supabase.table("ghost_mode_scans").insert({
+                    "match_id": match_id, "player_id": data.player_id, "station_code": station_code
+                }).execute()
+            except Exception:
+                raise HTTPException(status_code=409, detail=f"QR {feature} {station_code} sudah pernah diambil pada pertandingan ini")
 
         duration = max(1, min(int(station.get("duration_seconds") or 30), 3600))
         expires_at = now + timedelta(seconds=duration)

@@ -49,7 +49,7 @@ OperationSurabaya/
 │   │   └── README.txt              # Aturan main Base Shutdown
 │   │
 │   ├── ghost-mode-qr/              # Target Ghost Mode (Kekebalan sementara)
-│   │   ├── GM-001.png
+│   │   ├── GM-001.png … GM-006.png   # 6 QR Ghost Mode
 │   │   └── PRINT_GHOST_MODE_QR.pdf # Lembar cetak siap print
 │   │
 │   ├── healing-qr/                 # Target Healing Station di Base masing-masing tim
@@ -107,7 +107,7 @@ Pemain dapat berinteraksi dengan pos fisik di arena pertandingan menggunakan kam
 | Sistem QR | Lokasi Pemasangan | Format Payload | Efek Gameplay |
 | :--- | :--- | :--- | :--- |
 | **Weapon Upgrade** | Pos tersembunyi di arena | `OPS-WEAPON-UPGRADE:WS-001` | Upgrade level senjata dari Mk-1 (10 DMG) s/d Mk-4 (25 DMG). Tiap station hanya bisa discan 1x per pemain per match. |
-| **Ghost Mode** | Pos rahasia di arena | `OPS-GHOST-MODE:GM-001` | Pemain mendapatkan efek kebal (Immunity) dari semua tembakan selama 3 menit. 1x per match. |
+| **Ghost Mode** | Pos rahasia di arena | `OPS-GHOST-MODE:GM-001` … `GM-006` (6 QR) | Pemain mendapatkan efek kebal (Immunity) dari semua tembakan selama 3 menit. **Tiap QR hanya berlaku sekali per match untuk semua pemain**: setelah diambil satu pemain, QR itu hangus sampai match berikutnya. |
 | **Rover** | Pos netral di arena | `OPS-ROVER:RV-001` | Kebal 3 menit (mekanisme Ghost Mode). Tiap station Rover hanya bisa dipakai **satu pemain** per match. Discan lewat tombol **02 GHOST / ROVER**. |
 | **Base (Heal / Tembak)** | Base masing-masing tim | `OPS-HEALING:BASE-RED` / `BLUE` / `GREEN` / `BLACK` | Tombol **03 SCAN BASE**. Base tim sendiri → **Pose Detection for Heal** (10 gerakan, +10 HP per gerakan yang lulus, tiap gerakan 1x per match). Base lawan → **mode tembak base**: HP base 300, damage = level senjata (10/15/20/25). Base HP 0 → tim tersebut kalah; tim terakhir yang base-nya berdiri menang. |
 | ~~Base Shutdown~~ | — | `OPS-BASE-SHUTDOWN:BASE-RED` / `BASE-BLUE` | **Diganti sistem Base HP.** Tombol SHUTDOWN BASE dihapus; QR lama ini tetap bisa dipindai lewat **03 SCAN BASE** dan berfungsi sama seperti QR Base (base lawan = tembak, base sendiri = heal). Tidak ada lagi menang instan lewat countdown. |
@@ -122,7 +122,7 @@ Seluruh aset QR code sudah disiapkan di folder `QR/`:
    - Buka `QR/weapon-upgrade-qr/PRINT_WEAPON_UPGRADE_QR.pdf` dan cetak pada kertas A4.
    - Pasang stasiun `WS-001`, `WS-002`, dan `WS-003` di lokasi terpisah di arena permainan.
 2. **Ghost Mode Treasure:**
-   - Buka `QR/ghost-mode-qr/PRINT_GHOST_MODE_QR.pdf` dan cetak.
+   - Buka `QR/ghost-mode-qr/PRINT_GHOST_MODE_QR.pdf` (6 halaman, GM-001 s.d. GM-006) dan cetak.
    - Sembunyikan di area netral yang menantang untuk diperebutkan kedua tim.
 3. **Healing Base Stations:**
    - Buka `QR/healing-qr/PRINT_HEALING_BASE_QR.pdf` dan cetak.
@@ -220,6 +220,7 @@ Jika ingin setup ulang database dari scratch, jalankan file SQL migration beriku
 5. `pose_heal_base_rover_migration.sql` — Kolom `match_teams.base_health`, tabel `pose_heal_moves`, `heal_amount` = 10, base GREEN/BLACK, station Rover `RV-001` (**wajib** untuk fitur Base HP, Pose Heal, dan Rover)
 6. `team_yellow_to_black_migration.sql` — Mengganti tim YELLOW menjadi BLACK (constraint `team_code`, data tim, base station).
 7. `match_players_in_game_number_migration.sql` — Memisahkan Auth ID (`players.id`) dari nomor plat in-game (`match_players.in_game_number`), serta auto-assign nomor urut `1, 2, 3, ...` per `(match_id, team_id)` (**wajib** dijalankan terbaru).
+8. `ghost_mode_6_qr_migration.sql` — Menambah station Ghost Mode `GM-002` s.d. `GM-006` (total 6 QR, kebal 180 dtk). **Wajib** agar QR GM-002…GM-006 bisa dipakai.
 
 ### Fitur Base HP, Pose Detection for Heal, dan Rover
 Digabung dari proyek simulasi (simulasi ai).

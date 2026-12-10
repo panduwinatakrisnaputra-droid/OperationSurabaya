@@ -2200,3 +2200,11 @@ body.base-under-attack #baseHpHud { box-shadow: 0 0 0 2px #ff3b46, 0 0 18px rgba
   .base-alarm-title { font-size: 12px; }
   .base-alarm-message { font-size: 10px; }
 }
+
+/* Popup penolakan treasure QR (Ghost Mode / Rover) */
+.treasure-notice { position: fixed; inset: 0; z-index: 10200; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(3,7,13,.82); }
+.treasure-notice-box { width: min(420px, 100%); text-align: center; padding: 26px 22px; border: 2px solid #ff5d65; border-radius: 12px; background: #230a0e; color: #fff; box-shadow: 0 18px 60px rgba(0,0,0,.6); }
+.treasure-notice-icon { display: block; font-size: 48px; line-height: 1; margin-bottom: 12px; }
+.treasure-notice-box strong { display: block; font: 800 24px 'Barlow Condensed', sans-serif; letter-spacing: 1px; color: #ff8a90; }
+.treasure-notice-box p { margin: 10px 0 20px; font-size: 14px; line-height: 1.6; }
+.treasure-notice-box button { width: 100%; padding: 13px; border: 0; border-radius: 6px; background: #ff5d65; color: #1b0507; font: 700 12px 'DM Mono', monospace; letter-spacing: 1px; cursor: pointer; }

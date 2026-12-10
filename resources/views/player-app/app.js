@@ -2575,6 +2575,28 @@ async function stopGhostQrScanner(restartGameplay = true) {
   }
 }
 
+/** Popup besar saat treasure QR ditolak; tetap tampil walau scanner sudah ditutup. */
+let treasureNoticeTimer = 0;
+function showTreasureNotice(title, message) {
+  let el = $('treasureNotice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'treasureNotice';
+    el.className = 'treasure-notice';
+    el.setAttribute('role', 'alertdialog');
+    el.innerHTML = '<div class="treasure-notice-box"><span class="treasure-notice-icon">⛔</span>'
+      + '<strong></strong><p></p><button type="button">OK, MENGERTI</button></div>';
+    document.body.appendChild(el);
+    el.querySelector('button').addEventListener('click', () => el.classList.add('hidden'));
+  }
+  el.querySelector('strong').textContent = title;
+  el.querySelector('p').textContent = message;
+  el.classList.remove('hidden');
+  if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
+  clearTimeout(treasureNoticeTimer);
+  treasureNoticeTimer = setTimeout(() => el.classList.add('hidden'), 8000);
+}
+
 async function processGhostQrPayload(qrPayload) {
   if (!player || !match || ghostQrBusy) return;
   ghostQrBusy = true;
@@ -2587,12 +2609,21 @@ async function processGhostQrPayload(qrPayload) {
     $('ghostQrModalStatus').textContent = result.message || 'Ghost Mode berhasil diaktifkan.';
     appendGameplayEvent(`${String(result.feature || 'ghost_mode').toUpperCase()} AKTIF · ${result.duration_seconds || 0} DETIK`, 'special');
     renderGhostMode(result.ghost_mode_until);
-    setTimeout(() => stopGhostQrScanner(true), 1200);
+    // Scanner masih menyala 1,2 dtk: ghostQrBusy TETAP true sampai tertutup, agar QR yang sama
+    // tidak terbaca lagi lalu ditolak sebagai "sudah dipakai".
+    setTimeout(async () => {
+      try { await stopGhostQrScanner(true); } finally { ghostQrBusy = false; }
+    }, 1200);
   } catch (error) {
     $('ghostQrModalStatus').textContent = error.message || 'QR tidak dapat diproses.';
     $('ghostQrModalStatus').style.color = '#ff858a';
+    const pesan = error.message || 'QR tidak dapat diproses.';
+    const fitur = String(qrPayload).startsWith('OPS-ROVER:') ? 'ROVER' : 'GHOST MODE';
+    const sudahDipakai = /sudah.*(pakai|diambil)/i.test(pesan);
+    // popup hanya untuk QR yang memang sudah digunakan
+    if (sudahDipakai) showTreasureNotice(`${fitur} TIDAK DAPAT DIAKTIFKAN`, `QR ini sudah dipakai. (${pesan})`);
+    appendGameplayEvent(`${fitur} DITOLAK · ${sudahDipakai ? 'QR SUDAH DIPAKAI' : pesan}`, 'special');
     await stopGhostQrScanner(true);
-  } finally {
     ghostQrBusy = false;
   }
 }

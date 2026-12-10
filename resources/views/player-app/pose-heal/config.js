@@ -16,7 +16,8 @@ export const POSE_HEAL_HP       = 5;               // +5 HP per gerakan lulus (=
 export const POSE_GERAK_MS      = 10000;           // jendela penilaian 10 detik per gerakan
 export const POSE_BENAR_MS      = 6000;            // lulus bila total gerakan BENAR ≥ 6 dtk dalam jendela itu
 
-export const POSE_TUTORIAL_MS   = 5000;            // animasi pengganti (video diputar sampai selesai)
+export const POSE_TUTORIAL_MS   = 5000;            // animasi pengganti per putaran (video: panjang video)
+export const POSE_TUTORIAL_ULANG = 2;              // animasi contoh gerakan diputar 2 kali (bisa dilewati "Saya siap")
 export const POSE_BERSIAP_MS    = 5000;            // hitung mundur persiapan
 export const POSE_HASIL_MS      = 2600;            // lama menampilkan hasil tiap gerakan
 export const POSE_ACAK_MIN_MS   = 2200;            // durasi minimal animasi pengacakan
