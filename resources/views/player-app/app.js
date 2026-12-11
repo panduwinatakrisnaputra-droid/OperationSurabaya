@@ -3158,7 +3158,7 @@ async function openPoseHeal(stationPayload) {
   healingStationPayload = stationPayload;
   try {
     if (!poseHealCtrl) {
-      const mod = await import('./pose-heal/poseHeal.js?v=4');
+      const mod = await import('./pose-heal/poseHeal.js?v=5');
       poseHealCtrl = mod.buatPoseHeal({
         root: $('poseHealPanel'),
         getPlayer: getPoseHealPlayer,

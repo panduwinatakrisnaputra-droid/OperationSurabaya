@@ -850,34 +850,29 @@ export function buatPoseHeal(opsi) {
     fase = 'TUTUP'; gerakan = null; pid = null; sesi = null;
     root.hidden = true;
     document.body.classList.remove('ph-open');
-    aturLayarPenuh(false);
     onTutup();
   }
 
   // ── Layar penuh & keluar ────────────────────────────────────────
-  // Panel selalu memenuhi layar lewat CSS. Tombol ⛶ memakai Fullscreen API (menyembunyikan
-  // bilah alamat browser); tidak tersedia di iPhone, jadi tombolnya disembunyikan di sana.
-  const bisaFullscreen = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  // Layar penuh dipasang di SELURUH halaman (documentElement), sama dengan game, lalu landscape
+  // dikunci. Pose Heal TIDAK PERNAH keluar dari layar penuh: game memakai layar penuh untuk
+  // mengunci landscape, jadi bila dilepas, HP kembali ke potret setelah heal ditutup.
+  const halaman = document.documentElement;
+  const bisaFullscreen = !!(halaman.requestFullscreen || halaman.webkitRequestFullscreen);
   const sedangFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-  function aturLayarPenuh(nyala) {
+  async function masukLayarPenuh() {
     try {
-      if (nyala && !sedangFullscreen()) {
-        const minta = root.requestFullscreen || root.webkitRequestFullscreen;
-        const r = minta && minta.call(root, { navigationUI: 'hide' });
-        if (r && r.catch) r.catch(() => {});
-      } else if (!nyala && sedangFullscreen()) {
-        const keluar = document.exitFullscreen || document.webkitExitFullscreen;
-        const r = keluar && keluar.call(document);
-        if (r && r.catch) r.catch(() => {});
+      if (!sedangFullscreen()) {
+        const minta = halaman.requestFullscreen || halaman.webkitRequestFullscreen;
+        if (minta) await minta.call(halaman, { navigationUI: 'hide' });
       }
     } catch (_e) {}
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (_e) {}
   }
-  q('.ph-fs').hidden = !bisaFullscreen;
-  q('.ph-fs').addEventListener('click', () => aturLayarPenuh(!sedangFullscreen()));
-  const syncTombolFs = () => {
-    q('.ph-fs').innerHTML = sedangFullscreen() ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
-    q('.ph-fs').title = sedangFullscreen() ? 'Keluar dari layar penuh' : 'Layar penuh';
-  };
+  // Tombol ⛶ hanya untuk MASUK layar penuh; disembunyikan bila sudah layar penuh / tidak didukung.
+  const syncTombolFs = () => { q('.ph-fs').hidden = !bisaFullscreen || sedangFullscreen(); };
+  syncTombolFs();
+  q('.ph-fs').addEventListener('click', masukLayarPenuh);
   document.addEventListener('fullscreenchange', syncTombolFs);
   document.addEventListener('webkitfullscreenchange', syncTombolFs);
 
@@ -897,7 +892,7 @@ export function buatPoseHeal(opsi) {
   q('.ph-tut-skip').addEventListener('click', () => { if (fase === 'TUTORIAL') keBersiap(); });
   q('.ph-roll-go').addEventListener('click', () => {
     if (fase !== 'RENCANA') return;
-    if (window.matchMedia('(pointer: coarse)').matches) aturLayarPenuh(true);
+    if (window.matchMedia('(pointer: coarse)').matches) masukLayarPenuh();
     mulaiGerakan();
   });
   q('.ph-again').addEventListener('click', () => { if (fase === 'RINGKASAN' && pose && stream) mulaiSesi(); });
