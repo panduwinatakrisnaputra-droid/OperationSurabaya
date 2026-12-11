@@ -5,8 +5,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=28">
-  <link rel="stylesheet" href="pose-heal/poseHeal.css">
+  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="pose-heal/poseHeal.css?v=2">
 </head>
 
 <body>
@@ -998,7 +998,7 @@
           <div><span class="weapon-kicker">BASE</span><h2 id="healingQrTitle">SCAN BASE</h2></div>
           <button type="button" id="closeHealingQrBtn" class="weapon-qr-close" aria-label="Tutup healing">×</button>
         </div>
-        <p class="weapon-qr-help">Scan QR base. <b>Base tim sendiri</b> → Pose Detection for Heal (10 gerakan, +10 HP). <b>Base lawan</b> → mode tembak base (damage sesuai level senjata).</p>
+        <p class="weapon-qr-help">Scan QR base. <b>Base tim sendiri</b> → Pose Detection for Heal (2 gerakan acak, +5 HP per gerakan). <b>Base lawan</b> → mode tembak base (damage sesuai level senjata).</p>
         <div id="healingQrReader"></div>
         <div class="weapon-qr-divider"><span>ATAU</span></div>
         <label class="weapon-qr-file-label" for="healingQrFile">PILIH GAMBAR QR DARI GALERI / FILE</label>
@@ -1320,7 +1320,7 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=29"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>

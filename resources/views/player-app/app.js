@@ -2347,7 +2347,6 @@ $('matchResultDetailBtn')?.addEventListener('click', async () => {
 // hanya muncul keterangan (zoom digital tidak dipakai karena Html5Qrcode membaca QR langsung
 // dari stream kamera). Di HP, zoom juga bisa dengan cubit (pinch) dua jari di area kamera.
 // ==========================================
-const QR_ZOOM_KEY = 'ops_qr_zoom';          // level zoom terakhir diingat di browser ini
 const QR_SCANNER_STATE_SCANNING = 2;        // Html5QrcodeScannerState.SCANNING
 
 function detachQrZoom(readerId) {
@@ -2451,15 +2450,14 @@ async function attachQrZoom(scanner) {
         const target = pending; pending = null;
         try {
           await feature.apply(target);
-          try { localStorage.setItem(QR_ZOOM_KEY, String(target)); } catch (_) {}
         } catch (e) { console.warn('Zoom kamera gagal:', e); }
       }
     } finally { busy = false; }
   }
 
-  let saved = NaN;
-  try { saved = Number(localStorage.getItem(QR_ZOOM_KEY)); } catch (_) {}
-  const awal = Number.isFinite(saved) && saved >= min && saved <= max ? saved : (feature.value() || min);
+  // Scanner selalu mulai di zoom normal (1×). Dulu zoom terakhir dipakai lagi, sehingga kamera
+  // sering terbuka dalam keadaan ter-zoom dan pemain harus memperkecil dulu.
+  const awal = clamp(1);
   show(awal);
   if (awal !== feature.value()) setZoom(awal);
 

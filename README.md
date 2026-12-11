@@ -55,6 +55,8 @@ OperationSurabaya/
 │   ├── healing-qr/                 # Target Healing Station di Base masing-masing tim
 │   │   ├── BASE-RED.png            # Healing Base RED
 │   │   ├── BASE-BLUE.png           # Healing Base BLUE
+│   │   ├── BASE-GREEN.png          # Healing Base GREEN
+│   │   ├── BASE-BLACK.png          # Healing Base BLACK
 │   │   └── PRINT_HEALING_BASE_QR.pdf # Lembar cetak siap print
 │   │
 │   └── weapon-upgrade-qr/          # Target Stasiun Upgrade Senjata
@@ -126,7 +128,7 @@ Seluruh aset QR code sudah disiapkan di folder `QR/`:
    - Sembunyikan di area netral yang menantang untuk diperebutkan kedua tim.
 3. **Healing Base Stations:**
    - Buka `QR/healing-qr/PRINT_HEALING_BASE_QR.pdf` dan cetak.
-   - Pasang `BASE-RED.png` di markas tim Merah, dan `BASE-BLUE.png` di markas tim Biru.
+   - Pasang `BASE-RED.png`, `BASE-BLUE.png`, `BASE-GREEN.png`, dan `BASE-BLACK.png` di markas tim masing-masing (PDF cetak: 2 halaman, 4 base).
 4. **Base Shutdown (tidak wajib lagi):**
    - Base kini berbasis HP; cukup pasang QR Base di poin 3. QR `QR/base-shutdown-qr/` yang sudah terlanjur dicetak boleh tetap dipasang — isinya diperlakukan sama dengan QR Base.
 
