@@ -107,6 +107,8 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          # Unduh image di VPS bisa lebih dari batas bawaan 10 menit
+          command_timeout: 40m
           script: |
             set -e
             APP_DIR="${{ secrets.VPS_APP_DIR || '/opt/operation-surabaya' }}"
