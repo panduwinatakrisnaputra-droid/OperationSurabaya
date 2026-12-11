@@ -148,7 +148,7 @@ const TEMPLATE = `
       <span class="ph-who"></span>
     </div>
     <div class="ph-hp"><div class="m"><i></i><s></s></div><b class="ph-hp-txt"></b></div>
-    <button type="button" class="ph-fs" title="Layar penuh" aria-label="Layar penuh">⛶</button>
+    <button type="button" class="ph-fs" title="Layar penuh" aria-label="Layar penuh"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </header>
   <div class="ph-stage">
     <canvas class="ph-canvas" width="640" height="480"></canvas>
@@ -875,7 +875,7 @@ export function buatPoseHeal(opsi) {
   q('.ph-fs').hidden = !bisaFullscreen;
   q('.ph-fs').addEventListener('click', () => aturLayarPenuh(!sedangFullscreen()));
   const syncTombolFs = () => {
-    q('.ph-fs').textContent = sedangFullscreen() ? '🗗' : '⛶';
+    q('.ph-fs').innerHTML = sedangFullscreen() ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
     q('.ph-fs').title = sedangFullscreen() ? 'Keluar dari layar penuh' : 'Layar penuh';
   };
   document.addEventListener('fullscreenchange', syncTombolFs);

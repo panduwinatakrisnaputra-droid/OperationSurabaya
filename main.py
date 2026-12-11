@@ -43,6 +43,22 @@ fastapi_app.add_middleware(
 
 fastapi_app.include_router(api_router)
 
+# Halaman, JS, dan CSS frontend: browser wajib mengecek versi terbaru ke server setiap dibuka
+# (jawaban 304 bila tidak berubah, jadi tetap hemat). Tanpa header ini Chrome di HP menyimpan
+# halaman lama dan revisi baru tidak muncul. Video/model tetap boleh disimpan cache.
+_FRONTEND_PREFIXES = ("/player-app", "/admin-dashboard", "/referee-cam")
+_NO_CACHE_EXT = (".html", ".js", ".mjs", ".css", ".json")
+
+
+@fastapi_app.middleware("http")
+async def no_cache_frontend(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith(_FRONTEND_PREFIXES) and (path.endswith("/") or path.endswith(_NO_CACHE_EXT)
+                                                or response.headers.get("content-type", "").startswith("text/html")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 fastapi_app.mount("/static/comms", StaticFiles(directory="resources/views/comms"), name="comms_static")
 fastapi_app.mount("/player-app", StaticFiles(directory="resources/views/player-app", html=True), name="player_app")
 fastapi_app.mount("/admin-dashboard", StaticFiles(directory="resources/views/admin-dashboard", html=True), name="admin_dashboard")
