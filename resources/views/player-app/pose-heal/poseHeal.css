@@ -15,6 +15,7 @@
   font-family: Inter, Arial, sans-serif;
 }
 /* Tombol di dalam panel (style.css Player Portal tidak punya gaya tombol umum) */
+.ph { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .ph button {
   font: inherit; color: var(--fg); background: var(--bg);
   border: 1px solid var(--line); border-radius: 7px;
@@ -267,28 +268,6 @@ body.ph-open { overflow: hidden; }
   .ph-bottom .ph-plan-total { font-size: 12px; text-align: center; }
   .ph-flip { font-size: 11px; }
 
-  /* Tutorial: video besar di kiri, penjelasan + "Saya siap" di kanan */
-  .ph-tut:not([hidden]) {
-    display: grid; gap: 4px 10px; padding: 8px; overflow-y: auto;
-    grid-template-columns: minmax(0, 2.1fr) minmax(150px, 1fr);
-    grid-template-rows: 1fr repeat(7, auto) 1fr;
-    align-items: center; justify-items: center;
-  }
-  .ph-tut > * { grid-column: 2; min-width: 0; max-width: 100%; }
-  .ph-tut > .ph-tut-media, .ph-tut > .ph-tut-media.vid {
-    grid-column: 1; grid-row: 1 / -1; align-self: stretch; justify-self: stretch;
-    width: 100%; height: 100%; min-height: 0;
-    display: flex; align-items: center; justify-content: center; overflow: hidden;
-  }
-  .ph-tut-media.vid video { position: static; width: 100%; height: 100%; object-fit: contain; background: transparent; }
-  .ph-tut > .ph-tut-step { grid-row: 2; }
-  .ph-tut > .ph-tut-nama { grid-row: 3; font-size: 18px; line-height: 1.15; }
-  .ph-tut > .ph-tut-cara { grid-row: 4; font-size: 11px; line-height: 1.35; }
-  .ph-tut > .ph-tut-rep  { grid-row: 5; font-size: 10px; }
-  .ph-tut > .ph-tut-note { grid-row: 6; }
-  .ph-tut > .ph-tut-bar  { grid-row: 7; width: 90%; }
-  .ph .ph-tut-skip       { grid-row: 8; grid-column: 2; padding: 9px 18px; font-size: 13px; }
-
   /* Pengacakan & ringkasan: dipadatkan agar muat */
   .ph-roll, .ph-sum { gap: 6px; padding: 8px; }
   .ph-slot { padding: 7px 12px; }
@@ -298,4 +277,33 @@ body.ph-open { overflow: hidden; }
   .ph-roll .ph-rules { display: none; }
   .ph-sum-hp { font-size: 36px; }
   .ph-sum-txt { font-size: 12px; }
+}
+
+/* ── POSISI MENDATAR (semua ukuran): tutorial = animasi di KIRI, tulisan di KANAN,
+   seperti susunan modal Scan Base ─────────────────────────────── */
+@media (orientation: landscape) {
+  .ph-tut:not([hidden]) {
+    display: grid; gap: 4px 12px; padding: 8px; overflow-y: auto;
+    grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr);
+    grid-template-rows: 1fr repeat(7, auto) 1fr;
+    align-items: center; justify-items: center;
+  }
+  .ph-tut > * { grid-column: 2; min-width: 0; max-width: 100%; }
+  .ph-tut > .ph-tut-media, .ph-tut > .ph-tut-media.vid {
+    grid-column: 1; grid-row: 1 / -1; align-self: stretch; justify-self: stretch;
+    position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* absolute: tinggi asli video tidak boleh ikut menentukan tinggi baris grid */
+  .ph-tut > .ph-tut-media.vid video, .ph-tut > .ph-tut-media img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent;
+  }
+  .ph-tut > .ph-tut-media svg { max-height: 100%; width: auto; }
+  .ph-tut > .ph-tut-step { grid-row: 2; }
+  .ph-tut > .ph-tut-nama { grid-row: 3; font-size: clamp(18px, 3vw, 30px); line-height: 1.15; }
+  .ph-tut > .ph-tut-cara { grid-row: 4; font-size: clamp(11px, 1.5vw, 15px); line-height: 1.35; }
+  .ph-tut > .ph-tut-rep  { grid-row: 5; font-size: clamp(10px, 1.2vw, 12px); }
+  .ph-tut > .ph-tut-note { grid-row: 6; }
+  .ph-tut > .ph-tut-bar  { grid-row: 7; width: 90%; }
+  .ph .ph-tut-skip       { grid-row: 8; grid-column: 2; padding: 9px 18px; font-size: 13px; }
 }
