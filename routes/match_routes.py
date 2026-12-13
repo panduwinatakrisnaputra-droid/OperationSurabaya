@@ -103,6 +103,10 @@ def toggle_require_gun(match_id: str, data: ToggleRequireGunRequest):
 def record_movement(match_id: str, data: PlayerMovementRequest):
     return gameplay_controller.record_player_movement(match_id, data)
 
+@router.get("/{match_id}/bases")
+def get_match_bases(match_id: str):
+    return gameplay_controller.get_match_bases(match_id)
+
 @router.post("/{match_id}/base/location")
 def set_base_location(match_id: str, data: SetBaseLocationRequest):
     return gameplay_controller.set_base_location(match_id, data)

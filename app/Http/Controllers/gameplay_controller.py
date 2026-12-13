@@ -2573,3 +2573,31 @@ def set_base_location(match_id: str, data: SetBaseLocationRequest):
     except Exception as error:
         print("SET BASE LOCATION ERROR:", repr(error))
         raise HTTPException(status_code=500, detail="Gagal menyimpan lokasi base")
+
+
+def get_match_bases(match_id: str):
+    """Ringan: HP + koordinat base tiap tim (untuk sinkron cepat peta admin)."""
+    try:
+        try:
+            rows = (supabase.table("match_teams")
+                .select("team_id, base_health, base_latitude, base_longitude, teams(team_code)")
+                .eq("match_id", match_id).execute().data or [])
+        except Exception:
+            rows = (supabase.table("match_teams")
+                .select("team_id, base_health, teams(team_code)")
+                .eq("match_id", match_id).execute().data or [])
+        bases = []
+        for row in rows:
+            hp = row.get("base_health")
+            bases.append({
+                "team_code": str((row.get("teams") or {}).get("team_code", "")).upper(),
+                "base_health": hp,
+                "base_max_health": BASE_MAX_HEALTH,
+                "destroyed": hp is not None and hp <= 0,
+                "base_latitude": row.get("base_latitude"),
+                "base_longitude": row.get("base_longitude"),
+            })
+        return {"success": True, "match_id": match_id, "bases": bases}
+    except Exception as error:
+        print("GET MATCH BASES ERROR:", repr(error))
+        raise HTTPException(status_code=500, detail="Gagal mengambil data base")

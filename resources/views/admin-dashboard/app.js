@@ -19,7 +19,12 @@ let refreshTimer = null;
 
 // Koordinat Arena Surabaya (PENS)
 const ARENA_CENTER = [-7.2758, 112.7949];
-const LEGACY_BASE_COORDS = { RED: [-7.2758, 112.7940], BLUE: [-7.2758, 112.7958] };
+// Lokasi base ditentukan pemain #1 tiap tim lewat player-app; dibaca dari server (bukan koordinat tetap).
+let adminBasesMatchId = null;
+let adminBases = new Map();      // team_code -> { lat, lng, hp, maxHp, destroyed }
+let adminBasesSig = '';
+let lastMapTeams = [];
+let baseSyncBusy = false;
 
 let tacticalMap = null;
 let playerMarkersLayer = null;
@@ -914,6 +919,79 @@ function renderTeamMobility(analyticsPlayers = [], teams = []) {
 // MAP PLAYER DOTS & OVERALL DISTANCE
 // ==============================
 
+// ==============================
+// BASE MARKERS (koordinat dari server)
+// ==============================
+
+function applyAdminBases(matchId, bases = []) {
+    if (adminBasesMatchId !== matchId) {
+        adminBasesMatchId = matchId;
+        adminBases = new Map();
+        adminBasesSig = '';
+    }
+    const next = new Map();
+    (bases || []).forEach(b => {
+        const lat = Number(b.base_latitude);
+        const lng = Number(b.base_longitude);
+        if (b.base_latitude == null || b.base_longitude == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        next.set(String(b.team_code || '').toUpperCase(), {
+            lat, lng,
+            hp: b.base_health,
+            maxHp: b.base_max_health || 300,
+            destroyed: Boolean(b.destroyed) || (b.base_health != null && b.base_health <= 0)
+        });
+    });
+    const sig = JSON.stringify([...next.entries()]);
+    const changed = sig !== adminBasesSig;
+    adminBases = next;
+    adminBasesSig = sig;
+    return changed;
+}
+
+function renderBaseMarkers(teams = lastMapTeams) {
+    if (!tacticalMap || !baseMarkersLayer) return;
+    baseMarkersLayer.clearLayers();
+    (teams || []).forEach(team => {
+        const code = String(team.team_code || '').toUpperCase();
+        const base = adminBases.get(code);
+        if (!base) return;   // tim ini belum menentukan lokasi base
+        const color = team.team_color || '#94A3B8';
+        const icon = L.divIcon({
+            className: '',
+            html: `<div class="base-square-marker" style="border-color:${color};color:${color};${base.destroyed ? 'opacity:.45;' : ''}">${code.slice(0, 1)}</div>`,
+            iconSize: [18, 18],
+            iconAnchor: [9, 9]
+        });
+        const hpTxt = base.destroyed ? 'HANCUR' : (base.hp != null ? `${Math.max(0, base.hp)} / ${base.maxHp}` : '-');
+        L.marker([base.lat, base.lng], { icon }).addTo(baseMarkersLayer)
+            .bindPopup(`<strong style="color:${color};">${team.team_name || code} BASE</strong><br><span>HP: ${hpTxt}</span><br><small style="color:#8b949e;">${base.lat.toFixed(5)}, ${base.lng.toFixed(5)}</small>`);
+    });
+}
+
+/** Sinkron cepat (2 dtk) khusus base, agar peta langsung berubah begitu pemain #1 menentukan lokasi base. */
+async function syncBaseLocations() {
+    if (baseSyncBusy || !selectedMatchId || activeViewMode === 'summary' || !tacticalMap) return;
+    const matchId = selectedMatchId;
+    baseSyncBusy = true;
+    try {
+        const res = await api(`/api/matches/${matchId}/bases`);
+        if (matchId !== selectedMatchId) return;
+        const hadAny = adminBases.size;
+        if (applyAdminBases(matchId, res.bases || [])) {
+            renderBaseMarkers();
+            // Base pertama muncul: arahkan peta ke sana bila belum ada GPS pemain untuk auto-zoom
+            if (!hadAny && adminBases.size && !hasAutoZoomedFirstGps) {
+                const first = [...adminBases.values()][0];
+                tacticalMap.setView([first.lat, first.lng], 18);
+            }
+        }
+    } catch (e) {
+        /* diam: refreshDashboard tetap menjadi sumber utama */
+    } finally {
+        baseSyncBusy = false;
+    }
+}
+
 function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers = [], events = [], teams = []) {
     const activeUnitsEl = document.getElementById('activeUnitsVal');
     const overallBaseEl = document.getElementById('overallBaseVal');
@@ -952,22 +1030,8 @@ function renderFieldMapAndTelemetry(match, healthPlayers = [], analyticsPlayers 
         }
 
         playerMarkersLayer.clearLayers();
-        if (baseMarkersLayer) {
-            baseMarkersLayer.clearLayers();
-            teams.forEach(team => {
-                const coords = LEGACY_BASE_COORDS[team.team_code];
-                if (!coords) return;
-                const color = team.team_color || '#94A3B8';
-                const icon = L.divIcon({
-                    className: '',
-                    html: `<div class="base-square-marker" style="border-color:${color};color:${color};">${String(team.team_code).slice(0, 1)}</div>`,
-                    iconSize: [18, 18],
-                    iconAnchor: [9, 9]
-                });
-                L.marker(coords, { icon }).addTo(baseMarkersLayer)
-                    .bindPopup(`<strong>${team.team_name || team.team_code} BASE</strong>`);
-            });
-        }
+        lastMapTeams = teams;
+        renderBaseMarkers(teams);
 
         healthPlayers.forEach((p, idx) => {
             const stats = analyticsMap.get(p.player_id) || {};
@@ -1436,6 +1500,7 @@ async function refreshDashboard() {
             const healthPlayers = healthResult.players || [];
             const events = mergeAdminMatchEvents(activeMatch.id, eventResult.events || []);
             lastHealthFetchedAt = Date.now();
+            applyAdminBases(activeMatch.id, healthResult.bases || []);
 
             const playerNameMap = new Map();
             (lobbyResult.lobby?.teams || []).forEach(team => {
@@ -2339,3 +2404,5 @@ refreshDashboard();
 refreshTimer = setInterval(() => {
     refreshDashboard();
 }, 8000);
+
+setInterval(syncBaseLocations, 2000);
