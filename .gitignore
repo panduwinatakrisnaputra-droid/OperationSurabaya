@@ -12,3 +12,8 @@ vanguard/frontend/node_modules/
 vanguard/frontend/dist/
 vanguard/data/
 vanguard/testbench_samples/
+
+# Load test artifacts (akun uji & hasil run)
+scripts/loadtest/loadtest_players.json
+scripts/loadtest/*.result.json
+scripts/loadtest/*.log

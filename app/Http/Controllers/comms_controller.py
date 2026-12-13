@@ -6,7 +6,9 @@ from livekit import api
 from config.config import LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
 
 MAX_ACTIVE_ROOMS = 10
-MAX_PLAYERS_PER_TEAM = 10
+# Kapasitas fallback per tim bila player-app tidak mengirim konfigurasi tim.
+# Kapasitas dari match (match_teams.capacity) tetap dipakai bila tersedia.
+MAX_PLAYERS_PER_TEAM = 25
 MAX_MESSAGES_PER_TEAM = 300
 VALID_TEAMS = {"merah", "biru"}
 ROOM_RE = re.compile(r"^TC-[A-Z0-9]{6}$")
