@@ -317,12 +317,35 @@
     });
   }
 
+  // Dialog konfirmasi dalam-aplikasi (window.confirm tidak tampil/ditekan saat layar penuh)
+  function askConfirm(title, msg, okLabel) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'pmap-confirm';
+      wrap.setAttribute('role', 'alertdialog');
+      wrap.innerHTML = '<div class="pmap-confirm-card"><strong></strong><p></p><div class="pmap-confirm-actions">' +
+        '<button type="button" class="pmap-btn" data-r="0">BATAL</button>' +
+        '<button type="button" class="pmap-btn active" data-r="1"></button></div></div>';
+      wrap.querySelector('strong').textContent = title;
+      wrap.querySelector('p').textContent = msg;
+      wrap.querySelector('[data-r="1"]').textContent = okLabel || 'YA';
+      const done = (v) => { wrap.remove(); resolve(v); };
+      wrap.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-r]');
+        if (b) done(b.dataset.r === '1');
+      });
+      document.body.appendChild(wrap);
+    });
+  }
+
   async function setBaseHere() {
     if (settingBase || !canSetBase()) return;
     const me = selfLatLng();
     if (!me) { toast('GPS belum siap. Tunggu sinyal GPS lalu coba lagi.', true); return; }
-    const ok = window.confirm(
-      'Tetapkan POSISI KAMU SEKARANG sebagai lokasi base tim?\n\nIni hanya bisa dilakukan SEKALI dan tidak dapat diubah.'
+    const ok = await askConfirm(
+      'TENTUKAN LOKASI BASE?',
+      'Posisi kamu SEKARANG akan menjadi lokasi base tim. Ini hanya bisa dilakukan SEKALI dan tidak dapat diubah.',
+      'YA, TENTUKAN'
     );
     if (!ok) return;
     settingBase = true;

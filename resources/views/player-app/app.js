@@ -973,16 +973,19 @@ function startGameplayGpsTracking() {
 
   if (!('geolocation' in navigator)) {
     setGpsBadge('GPS UNSUPPORTED', false);
+    window.PlayerGps?.onError?.({ code: 0 });
     console.warn('[GPS] Geolocation tidak didukung pada browser ini.');
     return;
   }
 
   setGpsBadge('LOCATING GPS...', false);
+  window.PlayerGps?.onStart?.();
   console.log('[GPS] Memulai pelacakan lokasi pemain...');
 
   gpsWatchId = navigator.geolocation.watchPosition(
     (position) => {
       const isFirstFix = !latestGpsCoords;
+      window.PlayerGps?.onFix?.();
       latestGpsCoords = {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude
@@ -994,6 +997,7 @@ function startGameplayGpsTracking() {
     (error) => {
       setGpsBadge('GPS BLOCKED / ERROR', false);
       console.warn('[GPS] Tracking error:', error.message);
+      window.PlayerGps?.onError?.(error);
     },
     {
       enableHighAccuracy: true,
@@ -1016,6 +1020,7 @@ function stopGameplayGpsTracking() {
   }
   latestGpsCoords = null;
   setGpsBadge('GPS STANDBY', false);
+  window.PlayerGps?.onStop?.();
 }
 function openGameplay() {
   if (gameplayOpened) return;

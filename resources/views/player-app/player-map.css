@@ -84,3 +84,40 @@
 }
 .pmap-toast.show{opacity:1;transform:translate(-50%,0)}
 .pmap-toast.err{background:rgba(35,10,14,.96);color:#ff9aa0;border-color:rgba(255,105,105,.85);border-left-color:#ff5d65}
+
+/* ==========================================
+   NOTIFIKASI GPS DALAM-APLIKASI (tampil juga saat layar penuh)
+   ========================================== */
+.gps-notice{
+  position:fixed;z-index:10002;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);
+  width:min(560px,calc(100% - 20px));display:flex;gap:12px;align-items:flex-start;padding:12px 14px;
+  background:rgba(12,20,30,.97);color:#e6edf3;border:1px solid #435365;border-left:4px solid var(--lime);
+  box-shadow:0 12px 40px rgba(0,0,0,.55);font-family:'DM Mono',monospace
+}
+.gps-notice[data-kind="warn"]{border-left-color:#ffd166}
+.gps-notice[data-kind="err"]{border-left-color:#ff5d65;background:rgba(35,10,14,.97)}
+.gps-notice[data-kind="ok"]{border-left-color:var(--lime)}
+.gps-notice-icon{font-size:22px;line-height:1;color:var(--lime)}
+.gps-notice[data-kind="warn"] .gps-notice-icon{color:#ffd166}
+.gps-notice[data-kind="err"] .gps-notice-icon{color:#ff858a}
+.gps-notice-body{flex:1;min-width:0}
+.gps-notice-body strong{display:block;font:700 12px 'DM Mono',monospace;letter-spacing:1px}
+.gps-notice-body p{margin:5px 0 0;font-size:11px;line-height:1.5;color:#c4d0d9}
+.gps-notice-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.gps-notice-btn{
+  padding:9px 12px;background:transparent;border:1px solid #435365;color:#dce5eb;
+  font:600 10px 'DM Mono',monospace;letter-spacing:1px;cursor:pointer
+}
+.gps-notice-btn.primary{background:var(--lime);border-color:var(--lime);color:#10170a}
+.gps-notice-btn:disabled{opacity:.6;cursor:wait}
+.gps-notice-close{background:none;border:0;color:#aab7c3;font-size:20px;line-height:1;cursor:pointer;padding:0 2px}
+@media (max-height:420px){
+  .gps-notice{padding:8px 10px}.gps-notice-body p{margin-top:3px}.gps-notice-actions{margin-top:6px}
+}
+
+/* dialog konfirmasi dalam-aplikasi */
+.pmap-confirm{position:fixed;inset:0;z-index:10003;display:flex;align-items:center;justify-content:center;background:rgba(3,7,13,.8);padding:14px}
+.pmap-confirm-card{width:min(420px,100%);background:#0d151e;border:1px solid #435365;border-left:4px solid #ffd166;padding:16px;font-family:'DM Mono',monospace}
+.pmap-confirm-card strong{display:block;font:700 13px 'DM Mono',monospace;letter-spacing:1px;color:#ffd166}
+.pmap-confirm-card p{margin:8px 0 14px;font-size:11px;line-height:1.6;color:#c4d0d9}
+.pmap-confirm-actions{display:flex;gap:8px;justify-content:flex-end}
