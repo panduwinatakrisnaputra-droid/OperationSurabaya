@@ -24,7 +24,8 @@ let adminBasesMatchId = null;
 let adminBases = new Map();      // team_code -> { lat, lng, hp, maxHp, destroyed }
 let adminBasesSig = '';
 let lastMapTeams = [];
-let baseSyncBusy = false;
+let baseSyncBusy = false;
+
 
 let tacticalMap = null;
 let playerMarkersLayer = null;
@@ -259,6 +260,7 @@ async function enterMatchWorkspace(match, targetSubView = 'overview') {
     selectedMatchId = match.id;
     currentMatch = match;
     setSubMenuLocked(false);
+    syncCameraFeedsFromStorage();
     switchAdminMenu(targetSubView);
     await refreshDashboard();
 }
@@ -1396,7 +1398,7 @@ async function refreshDashboard() {
         const runSlowPoll = (tick % 2 === 0);
 
         if (runSlowPoll) {
-            api('/api/referee-cam/status/default')
+            api(`/api/referee-cam/status/${encodeURIComponent(getActiveCameraMatchId())}`)
                 .then(camStatus => {
                     const slots = Object.values(camStatus.slots || {});
                     const onlineCount = slots.filter(s => s.online).length;
@@ -1721,12 +1723,8 @@ if (deleteAllBtn) {
 }
 
 // ==============================
-// MULTI-SCREEN REFEREE CAMERA MENU & WEBRTC MONITOR (LOCKED ONCE SELECTED)
+// MULTI-SCREEN REFEREE CAMERA MENU & LIVEKIT MONITOR
 // ==============================
-
-const CAM_RTC_CONFIG = {
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
-};
 
 const CONFIRMED_CAMS_STORAGE_KEY = 'op_sby_confirmed_camera_slots';
 
@@ -1741,7 +1739,7 @@ const CAMERA_SLOT_META = {
     'black-2': { label: 'CAMERA 2 · BLACK TEAM', team: 'black' }
 };
 
-// Map<slotId, { ws, pc, tileEl, videoEl, statusEl, overlayEl }>
+// Map<slotId, { ws, lkRoom, tileEl, videoEl, statusEl, orientEl, overlayEl }>
 const activeCameraFeeds = new Map();
 
 function saveConfirmedSlotsToStorage() {
@@ -1895,6 +1893,20 @@ function updateCameraGridLayout() {
     if (gridEl) {
         gridEl.style.display = count === 0 ? 'none' : 'grid';
         gridEl.classList.toggle('multi-cam', count >= 2);
+
+        if (count === 1) {
+            gridEl.style.gridTemplateColumns = '1fr';
+            gridEl.style.gridTemplateRows = '1fr';
+        } else if (count === 2) {
+            gridEl.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+            gridEl.style.gridTemplateRows = '1fr';
+        } else if (count <= 4) {
+            gridEl.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+            gridEl.style.gridTemplateRows = 'repeat(2, minmax(0, 1fr))';
+        } else {
+            gridEl.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
+            gridEl.style.gridTemplateRows = 'repeat(2, minmax(0, 1fr))';
+        }
     }
 }
 
@@ -1933,8 +1945,8 @@ function removeCameraSlot(slotId, persist = true) {
     const feed = activeCameraFeeds.get(slotId);
     if (!feed) return;
 
-    if (feed.pc) {
-        try { feed.pc.close(); } catch (_) {}
+    if (feed.lkRoom) {
+        try { feed.lkRoom.disconnect(); } catch (_) {}
     }
     if (feed.ws) {
         try { feed.ws.close(); } catch (_) {}
@@ -1955,10 +1967,86 @@ function removeCameraSlot(slotId, persist = true) {
     }
 }
 
-function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
-    if (activeCameraFeeds.has(slotId)) {
-        syncCameraDropdownState();
+function getActiveCameraMatchId() {
+    return String(selectedMatchId || currentMatch?.id || 'default').trim() || 'default';
+}
+
+async function connectAdminCameraLiveKit(slotId, feed) {
+    if (typeof LivekitClient === 'undefined') {
+        setTileState(feed, 'LIVEKIT SDK ERROR', false);
         return;
+    }
+
+    const camMatchId = feed.matchId || getActiveCameraMatchId();
+
+    try {
+        const tokenData = await api('/api/referee-cam/token', {
+            method: 'POST',
+            body: JSON.stringify({
+                match_id: camMatchId,
+                slot_id: slotId,
+                role: 'admin'
+            })
+        });
+
+        if (!activeCameraFeeds.has(slotId)) return;
+
+        const { Room, RoomEvent, Track } = LivekitClient;
+        const room = new Room({
+            adaptiveStream: true,
+            dynacast: true
+        });
+        feed.lkRoom = room;
+
+        room.on(RoomEvent.TrackSubscribed, (track) => {
+            if (track.kind === Track.Kind.Video && feed.videoEl) {
+                track.attach(feed.videoEl);
+                feed.videoEl.muted = true;
+                feed.videoEl.playsInline = true;
+                feed.videoEl.play().catch(() => {});
+                setTileState(feed, 'LIVE', true);
+                applyFeedOrientation(feed);
+            }
+        });
+
+        room.on(RoomEvent.TrackUnsubscribed, (track) => {
+            if (track.kind === Track.Kind.Video && feed.videoEl) {
+                track.detach(feed.videoEl);
+                feed.videoEl.srcObject = null;
+                setTileState(feed, 'OFFLINE', false);
+            }
+        });
+
+        room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+            if (String(participant?.identity || '').startsWith('referee-')) {
+                if (feed.videoEl) feed.videoEl.srcObject = null;
+                setTileState(feed, 'OFFLINE', false);
+            }
+        });
+
+        room.on(RoomEvent.Disconnected, () => {
+            if (activeCameraFeeds.has(slotId)) {
+                setTileState(feed, 'DISCONNECTED', false);
+            }
+        });
+
+        await room.connect(tokenData.url, tokenData.token);
+        setTileState(feed, 'STANDBY · LIVEKIT', false);
+    } catch (err) {
+        console.error(`LiveKit Admin Camera error (${slotId}):`, err);
+        setTileState(feed, 'LIVEKIT ERROR', false);
+    }
+}
+
+function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
+    const camMatchId = getActiveCameraMatchId();
+    const existing = activeCameraFeeds.get(slotId);
+    if (existing) {
+        if (existing.matchId === camMatchId) {
+            syncCameraDropdownState();
+            return;
+        }
+        removeCameraSlot(slotId, false);
     }
 
     const gridEl = document.getElementById('cameraFeedsGrid');
@@ -1980,9 +2068,9 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
         <div class="camera-screen-wrapper">
             <div class="camera-empty-overlay">
                 <strong>${labelText}</strong>
-                <span style="margin-top:4px;font-size:11px;">Menyambungkan ke server kamera wasit...</span>
+                <span style="margin-top:4px;font-size:11px;">Menyambungkan ke server LiveKit kamera wasit...</span>
             </div>
-            <video autoplay playsinline muted></video>
+            <video autoplay playsinline webkit-playsinline muted></video>
         </div>
     `;
 
@@ -1994,7 +2082,8 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
 
     const feed = {
         ws: null,
-        pc: null,
+        lkRoom: null,
+        matchId: camMatchId,
         tileEl,
         videoEl,
         statusEl,
@@ -2018,79 +2107,44 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
         saveConfirmedSlotsToStorage();
     }
 
-    const wsUrl = `${WS_BASE}/ws/referee-cam/default/${encodeURIComponent(slotId)}?role=admin`;
+    const wsUrl = `${WS_BASE}/ws/referee-cam/${encodeURIComponent(camMatchId)}/${encodeURIComponent(slotId)}?role=admin`;
     const ws = new WebSocket(wsUrl);
     feed.ws = ws;
 
     ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'admin-ready', slot_id: slotId }));
-        setTileState(feed, 'STANDBY · WAITING', false);
     };
 
-    ws.onmessage = async (event) => {
-        const msg = JSON.parse(event.data);
-
-        if (msg.type === 'offer') {
-            if (feed.pc) feed.pc.close();
-            const pc = new RTCPeerConnection(CAM_RTC_CONFIG);
-            feed.pc = pc;
-
-            pc.ontrack = (e) => {
-                if (e.streams && e.streams[0] && feed.videoEl) {
-                    feed.videoEl.srcObject = e.streams[0];
-                    setTileState(feed, 'LIVE', true);
-                    applyFeedOrientation(feed);
-                }
-            };
-
-            pc.onicecandidate = (e) => {
-                if (e.candidate && ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({
-                        type: 'ice-candidate',
-                        candidate: e.candidate,
-                        slot_id: slotId
-                    }));
-                }
-            };
-
-            await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            ws.send(JSON.stringify({
-                type: 'answer',
-                sdp: pc.localDescription,
-                slot_id: slotId
-            }));
-        } else if (msg.type === 'ice-candidate' && msg.candidate && feed.pc) {
-            try {
-                await feed.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-            } catch (err) {
-                console.warn(`Admin Camera ICE error (${slotId}):`, err);
-            }
-        } else if (msg.type === 'orientation' && msg.orientation) {
-            applyFeedOrientation(feed, msg.orientation);
-        } else if (msg.type === 'referee-status') {
-            if (msg.online) {
-                ws.send(JSON.stringify({ type: 'admin-ready', slot_id: slotId }));
-                setTileState(feed, 'CONNECTING...', false);
-            } else {
+    ws.onmessage = (event) => {
+        try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'orientation' && msg.orientation) {
+                applyFeedOrientation(feed, msg.orientation);
+            } else if (msg.type === 'referee-status' && !msg.online) {
                 if (feed.videoEl) feed.videoEl.srcObject = null;
                 setTileState(feed, 'OFFLINE', false);
             }
-        }
+        } catch (_) {}
     };
 
-    ws.onerror = () => {
-        setTileState(feed, 'SIGNALING ERROR', false);
-    };
+    connectAdminCameraLiveKit(slotId, feed);
 }
 
 function syncCameraFeedsFromStorage() {
+    if (!selectedMatchId) {
+        for (const existingId of [...activeCameraFeeds.keys()]) {
+            removeCameraSlot(existingId, false);
+        }
+        syncCameraDropdownState();
+        return;
+    }
+
+    const targetMatchId = getActiveCameraMatchId();
     const storedSlots = getConfirmedSlotsFromStorage();
     const storedSet = new Set(storedSlots);
 
-    for (const existingId of [...activeCameraFeeds.keys()]) {
-        if (!storedSet.has(existingId)) {
+    for (const [existingId, feed] of [...activeCameraFeeds.entries()]) {
+        if (!storedSet.has(existingId) || feed.matchId !== targetMatchId) {
             removeCameraSlot(existingId, false);
         }
     }

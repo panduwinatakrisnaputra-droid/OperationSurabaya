@@ -1,14 +1,10 @@
 const API_BASE = window.OPS_API_BASE || (window.location.protocol === 'file:' ? 'https://operationsurabaya.pipip.my.id' : window.location.origin);
 const WS_BASE = API_BASE.replace(/^http/, "ws");
-const RTC_CONFIG = {
-  iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-  iceCandidatePoolSize: 2,
-};
 
-const VIDEO_IDEAL_WIDTH = 640;
+const VIDEO_IDEAL_WIDTH = 854;
 const VIDEO_IDEAL_HEIGHT = 480;
-const VIDEO_MAX_FPS = 20;
-const VIDEO_MAX_BITRATE = 550000; // 550 kbps
+const VIDEO_MAX_FPS = 24;
+const VIDEO_MAX_BITRATE = 700000; // 700 kbps (stabil di 4G/5G)
 
 const matchIdInput = document.getElementById("matchIdInput");
 const slotSelect = document.getElementById("slotSelect");
@@ -27,22 +23,128 @@ const fsConnText = document.getElementById("fsConnText");
 const refereeVideo = document.getElementById("refereeVideo");
 const logBox = document.getElementById("logBox");
 
-let offerRetryTimer = null;
 let localStream = null;
 let ws = null;
-let pc = null;
+let lkRoom = null;
+let lkVideoTrack = null;
 let wakeLock = null;
 let isStreamingIntent = false;
-let pendingCandidates = [];
 let wsReconnectTimer = null;
-let rtcReconnectTimer = null;
 let lastOrientation = "";
+let loadedMatches = [];
+let matchSelectEl = null;
 
 function writeLog(message) {
   const now = new Date().toLocaleTimeString("id-ID");
   logBox.innerHTML += `<br>[${now}] ${message}`;
   logBox.scrollTop = logBox.scrollHeight;
   console.log(`[REF-CAM] ${message}`);
+}
+
+function resolveTargetMatchId() {
+  let raw = "";
+  if (matchSelectEl && matchSelectEl.value !== "__manual__") {
+    raw = (matchSelectEl.value || "").trim();
+  } else {
+    raw = (matchIdInput?.value || "").trim();
+  }
+
+  if (!raw) return "default";
+
+  // Jika wasit mengetik room_code (misal 6 karakter) atau match.id, samakan ke match.id resmi
+  const lower = raw.toLowerCase();
+  const matched = loadedMatches.find(
+    (m) =>
+      String(m.id || "").toLowerCase() === lower ||
+      String(m.room_code || "").toLowerCase() === lower
+  );
+  return matched ? String(matched.id) : raw;
+}
+
+async function initMatchSelector() {
+  if (!matchIdInput || !matchIdInput.parentElement) return;
+
+  matchSelectEl = document.createElement("select");
+  matchSelectEl.id = "matchSelect";
+  matchSelectEl.className = matchIdInput.className || "";
+  matchSelectEl.style.cssText =
+    "width:100%;padding:10px 12px;border-radius:8px;background:#0f172a;color:#f8fafc;border:1px solid #334155;font-size:14px;margin-bottom:6px;";
+
+  matchIdInput.parentElement.insertBefore(matchSelectEl, matchIdInput);
+  matchIdInput.style.display = "none";
+
+  matchSelectEl.addEventListener("change", () => {
+    if (matchSelectEl.value === "__manual__") {
+      matchIdInput.style.display = "";
+      if (matchIdInput.value === "default") matchIdInput.value = "";
+      matchIdInput.focus();
+    } else {
+      matchIdInput.style.display = "none";
+      matchIdInput.value = matchSelectEl.value;
+    }
+  });
+
+  try {
+    const [curRes, histRes] = await Promise.allSettled([
+      fetch(`${API_BASE}/api/matches/current`).then((r) => r.json()),
+      fetch(`${API_BASE}/api/matches/history`).then((r) => r.json()),
+    ]);
+
+    const map = new Map();
+    if (curRes.status === "fulfilled" && curRes.value?.data?.id) {
+      map.set(curRes.value.data.id, curRes.value.data);
+    }
+    if (histRes.status === "fulfilled") {
+      const list = histRes.value?.history || histRes.value?.data || histRes.value?.matches || [];
+      if (Array.isArray(list)) {
+        list.forEach((m) => {
+          if (m?.id) map.set(m.id, { ...(map.get(m.id) || {}), ...m });
+        });
+      }
+    }
+
+    loadedMatches = [...map.values()].filter((m) =>
+      ["active", "waiting"].includes(String(m.status || "waiting").toLowerCase())
+    );
+  } catch (err) {
+    console.warn("Gagal memuat daftar match:", err);
+    loadedMatches = [];
+  }
+
+  matchSelectEl.innerHTML = "";
+
+  if (loadedMatches.length > 0) {
+    loadedMatches.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      const status = String(m.status || "waiting").toUpperCase();
+      const roomTag = m.room_code ? ` [Room: ${m.room_code}]` : "";
+      opt.textContent = `${m.match_name || "Unnamed Match"}${roomTag} · ${status}`;
+      matchSelectEl.appendChild(opt);
+    });
+  }
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "default";
+  defaultOpt.textContent = "Default Testing Room (default)";
+  matchSelectEl.appendChild(defaultOpt);
+
+  const manualOpt = document.createElement("option");
+  manualOpt.value = "__manual__";
+  manualOpt.textContent = "✎ Input Room Code / Match ID Manual...";
+  matchSelectEl.appendChild(manualOpt);
+
+  // Otomatis pilih match yang ACTIVE, lalu WAITING, lalu default
+  const activeMatch =
+    loadedMatches.find((m) => String(m.status).toLowerCase() === "active") ||
+    loadedMatches[0];
+  if (activeMatch) {
+    matchSelectEl.value = activeMatch.id;
+    matchIdInput.value = activeMatch.id;
+  } else {
+    matchSelectEl.value = "default";
+    matchIdInput.value = "default";
+  }
 }
 
 function getSelectedSlot() {
@@ -139,7 +241,6 @@ async function openCamera(facingMode) {
     localStream.getTracks().forEach((track) => track.stop());
   }
 
-  // Urutan constraint fleksibel agar lolos di iOS Safari (portrait maupun landscape)
   const constraintAttempts = [
     {
       video: {
@@ -185,95 +286,8 @@ async function openCamera(facingMode) {
   return stream;
 }
 
-async function sendOffer() {
-  if (!localStream || !ws || ws.readyState !== WebSocket.OPEN) return;
-  clearTimeout(rtcReconnectTimer);
-
-  if (pc) {
-    pc.close();
-  }
-  pendingCandidates = [];
-
-  pc = new RTCPeerConnection(RTC_CONFIG);
-
-  localStream.getTracks().forEach((track) => {
-    const sender = pc.addTrack(track, localStream);
-    // Dibungkus try/catch karena iOS Safari bisa melempar error sinkron sebelum negosiasi SDP
-    try {
-      if (track.kind === "video" && typeof sender.getParameters === "function") {
-        const params = sender.getParameters();
-        if (params && Array.isArray(params.encodings) && params.encodings.length > 0) {
-          params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
-          params.encodings[0].maxFramerate = VIDEO_MAX_FPS;
-          sender.setParameters(params).catch(() => {});
-        }
-      }
-    } catch (_) {}
-  });
-
-  pc.onicecandidate = (event) => {
-    if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "ice-candidate", candidate: event.candidate }));
-    }
-  };
-
-  pc.oniceconnectionstatechange = () => {
-    if (!pc) return;
-    const iceState = pc.iceConnectionState;
-    if (iceState === "connected" || iceState === "completed") {
-      clearTimeout(rtcReconnectTimer);
-      setStatus(true, "LIVE di Admin Dashboard (480p)");
-      syncOrientation(true);
-    } else if (iceState === "disconnected" || iceState === "failed") {
-      setStatus(false, "Sinyal goyang · menyambung ulang...");
-      clearTimeout(rtcReconnectTimer);
-      rtcReconnectTimer = setTimeout(() => {
-        if (isStreamingIntent && ws && ws.readyState === WebSocket.OPEN) {
-          writeLog("Mencoba mengirim ulang stream setelah sinyal turun...");
-          sendOffer();
-        }
-      }, 2500);
-    }
-  };
-
-  pc.onconnectionstatechange = () => {
-    if (!pc) return;
-    const state = pc.connectionState;
-    writeLog(`WebRTC state: ${state}`);
-    if (state === "connected") {
-      setStatus(true, "LIVE di Admin Dashboard (480p)");
-      syncOrientation(true);
-    } else if (state === "disconnected" || state === "failed") {
-      setStatus(false, "Koneksi video terputus");
-    }
-  };
-
-  const offer = await pc.createOffer({ offerToReceiveVideo: false, offerToReceiveAudio: false });
-  await pc.setLocalDescription(offer);
-  ws.send(JSON.stringify({ type: "offer", sdp: pc.localDescription }));
-  writeLog("Offer video 480p dikirim ke Command Center.");
-}
-
-function startOfferRetryLoop(matchId, slot) {
-  clearInterval(offerRetryTimer);
-  offerRetryTimer = setInterval(async () => {
-    if (!isStreamingIntent) {
-      clearInterval(offerRetryTimer);
-      return;
-    }
-    if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
-      connectWebSocket(matchId, slot);
-      return;
-    }
-    if (ws.readyState === WebSocket.OPEN && (!pc || !pc.remoteDescription)) {
-      await sendOffer();
-    }
-  }, 4000);
-}
-
-function connectWebSocket(matchId, slot) {
+function connectStatusWebSocket(matchId, slot) {
   clearTimeout(wsReconnectTimer);
-  clearInterval(offerRetryTimer);
   if (ws) {
     try { ws.close(); } catch (_) {}
   }
@@ -281,64 +295,117 @@ function connectWebSocket(matchId, slot) {
   const wsUrl = `${WS_BASE}/ws/referee-cam/${encodeURIComponent(matchId)}/${encodeURIComponent(slot.id)}?role=referee`;
   ws = new WebSocket(wsUrl);
 
-  ws.onopen = async () => {
-    setStatus(true, "Menunggu Admin menekan CONFIRM...");
-    writeLog(`Terhubung ke channel ${matchId}/${slot.id}`);
+  ws.onopen = () => {
     syncOrientation(true);
-    await sendOffer();
-    startOfferRetryLoop(matchId, slot);
   };
 
-  ws.onmessage = async (event) => {
-    const msg = JSON.parse(event.data);
-    if (msg.type === "answer" && pc) {
-      await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-      for (const cand of pendingCandidates) {
-        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "admin-ready") {
+        syncOrientation(true);
       }
-      pendingCandidates = [];
-      clearInterval(offerRetryTimer);
-      setStatus(true, "LIVE di Admin Dashboard (480p)");
-      syncOrientation(true);
-      writeLog("Admin Dashboard menerima stream 480p.");
-    } else if (msg.type === "ice-candidate" && msg.candidate && pc) {
-      if (!pc.remoteDescription) {
-        pendingCandidates.push(msg.candidate);
-        return;
-      }
-      try {
-        await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-      } catch (err) {
-        console.warn("ICE error:", err);
-      }
-    } else if (msg.type === "admin-ready") {
-      writeLog("Admin memilih slot ini, mengirim ulang stream...");
-      syncOrientation(true);
-      await sendOffer();
-    }
+    } catch (_) {}
   };
 
   ws.onclose = () => {
-    clearInterval(offerRetryTimer);
-    if (!isStreamingIntent) {
-      setStatus(false, "Koneksi server ditutup");
-      writeLog("WebSocket ditutup.");
-      return;
-    }
-    setStatus(false, "Koneksi terputus · reconnect...");
-    writeLog("WebSocket terputus, menyambung ulang dalam 2.5 detik...");
+    if (!isStreamingIntent) return;
     wsReconnectTimer = setTimeout(() => {
       if (isStreamingIntent) {
-        connectWebSocket(matchId, slot);
+        connectStatusWebSocket(matchId, slot);
       }
-    }, 2500);
+    }, 3000);
   };
 }
 
+async function publishVideoToLiveKit(slot) {
+  if (!lkRoom || !localStream || typeof LivekitClient === "undefined") return;
+
+  if (lkVideoTrack) {
+    try {
+      await lkRoom.localParticipant.unpublishTrack(lkVideoTrack, true);
+    } catch (_) {}
+    try {
+      lkVideoTrack.stop();
+    } catch (_) {}
+    lkVideoTrack = null;
+  }
+
+  const rawTrack = localStream.getVideoTracks()[0];
+  if (!rawTrack) throw new Error("Track kamera tidak ditemukan.");
+
+  lkVideoTrack = new LivekitClient.LocalVideoTrack(rawTrack);
+  await lkRoom.localParticipant.publishTrack(lkVideoTrack, {
+    name: `refcam-${slot.id}`,
+    simulcast: false,
+    videoEncoding: {
+      maxBitrate: VIDEO_MAX_BITRATE,
+      maxFramerate: VIDEO_MAX_FPS,
+    },
+  });
+}
+
+async function connectLiveKitStreamer(matchId, slot) {
+  if (typeof LivekitClient === "undefined") {
+    throw new Error("SDK LiveKit gagal dimuat. Periksa koneksi internet.");
+  }
+
+  if (lkRoom) {
+    try { await lkRoom.disconnect(); } catch (_) {}
+    lkRoom = null;
+  }
+
+  setStatus(false, "Meminta akses server LiveKit...");
+  const resp = await fetch(`${API_BASE}/api/referee-cam/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      match_id: matchId,
+      slot_id: slot.id,
+      role: "referee",
+    }),
+  });
+
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.token || !data.url) {
+    throw new Error(data.detail || "Gagal mendapatkan token LiveKit.");
+  }
+
+  const { Room, RoomEvent } = LivekitClient;
+  const room = new Room({
+    adaptiveStream: true,
+    dynacast: true,
+    stopLocalTrackOnUnpublish: true,
+  });
+  lkRoom = room;
+
+  room.on(RoomEvent.Reconnecting, () => {
+    setStatus(false, "Sinyal seluler goyang · menyambung ulang...");
+  });
+
+  room.on(RoomEvent.Reconnected, () => {
+    setStatus(true, "LIVE via LiveKit (4G/5G Ready)");
+    syncOrientation(true);
+  });
+
+  room.on(RoomEvent.Disconnected, () => {
+    if (isStreamingIntent) {
+      setStatus(false, "Koneksi LiveKit terputus");
+    }
+  });
+
+  await room.connect(data.url, data.token);
+  await publishVideoToLiveKit(slot);
+
+  setStatus(true, "LIVE via LiveKit (4G/5G Ready)");
+  syncOrientation(true);
+  writeLog(`LiveKit stream aktif pada room ${data.room_name}`);
+}
+
 async function startLive() {
-  stopLive(false);
+  await stopLive(false);
   isStreamingIntent = true;
-  const matchId = (matchIdInput.value || "default").trim();
+  const matchId = resolveTargetMatchId();
   const slot = getSelectedSlot();
   updateSlotLabels();
 
@@ -346,13 +413,12 @@ async function startLive() {
     await requestWakeLock();
     await openCamera(facingSelect.value);
     enterFullscreenLive();
-    writeLog(`Kamera aktif (fullscreen) untuk ${slot.label}`);
-    connectWebSocket(matchId, slot);
+    writeLog(`Kamera aktif (${slot.label}) · Match ID: ${matchId}`);
+    connectStatusWebSocket(matchId, slot);
+    await connectLiveKitStreamer(matchId, slot);
   } catch (err) {
-    isStreamingIntent = false;
-    exitFullscreenLive();
-    await releaseWakeLock();
-    setStatus(false, "Gagal membuka kamera");
+    await stopLive(false);
+    setStatus(false, "Gagal memulai live");
     writeLog(`Error: ${err.message}`);
   }
 }
@@ -361,32 +427,35 @@ async function flipCamera() {
   facingSelect.value = facingSelect.value === "environment" ? "user" : "environment";
   if (localStream) {
     await openCamera(facingSelect.value);
-    await sendOffer();
+    if (lkRoom && isStreamingIntent) {
+      await publishVideoToLiveKit(getSelectedSlot());
+    }
     writeLog(`Kamera diganti ke mode: ${facingSelect.value}`);
   }
 }
 
-function stopLive(shouldLog = true) {
+async function stopLive(shouldLog = true) {
   isStreamingIntent = false;
   clearTimeout(wsReconnectTimer);
-  clearTimeout(rtcReconnectTimer);
-  clearInterval(offerRetryTimer);
-  pendingCandidates = [];
   lastOrientation = "";
 
-  if (pc) {
-    pc.close();
-    pc = null;
+  if (lkVideoTrack) {
+    try { lkVideoTrack.stop(); } catch (_) {}
+    lkVideoTrack = null;
+  }
+  if (lkRoom) {
+    try { await lkRoom.disconnect(); } catch (_) {}
+    lkRoom = null;
   }
   if (ws) {
-    ws.close();
+    try { ws.close(); } catch (_) {}
     ws = null;
   }
   if (localStream) {
     localStream.getTracks().forEach((track) => track.stop());
     localStream = null;
   }
-  releaseWakeLock();
+  await releaseWakeLock();
   exitFullscreenLive();
   refereeVideo.srcObject = null;
   setStatus(false, "Stream dihentikan");
@@ -404,11 +473,15 @@ document.addEventListener("visibilitychange", async () => {
     const videoTrack = localStream?.getVideoTracks?.()[0];
     if (!videoTrack || videoTrack.readyState === "ended") {
       await openCamera(facingSelect.value);
+      if (lkRoom) {
+        await publishVideoToLiveKit(getSelectedSlot());
+      }
     }
-    await sendOffer();
+    syncOrientation(true);
   }
 });
 
+initMatchSelector();
 slotSelect.addEventListener("change", updateSlotLabels);
 btnStart.addEventListener("click", startLive);
 btnFlip.addEventListener("click", flipCamera);

@@ -625,33 +625,23 @@
             height: 400px;
         }
         .camera-screen-wrapper video {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
-            background: #000;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          background: #000;
         }
-        .camera-empty-overlay {
-            position: absolute;
-            inset: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            padding: 16px;
-            color: var(--muted);
-            font: 11px 'DM Mono', monospace;
-            pointer-events: none;
-            z-index: 2;
+        .camera-screen-wrapper video.is-landscape {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
         }
-        .camera-grid-empty {
-            border: 1px dashed var(--line);
-            padding: 48px 20px;
-            text-align: center;
-            color: var(--muted);
-            font: 12px 'DM Mono', monospace;
+        .camera-screen-wrapper video.is-portrait {
+          height: 100%;
+          width: auto;
+          max-width: 100%;
+          object-fit: contain;
         }
+
         /* Kunci Tactical Comms agar hanya tampil di Overview */
         body.view-camera #commsHostSection,
         body.view-browse #commsHostSection,
@@ -913,20 +903,19 @@
         .camera-screen-wrapper video {
           width: 100%;
           height: 100%;
-          object-fit: contain;
+          object-fit: cover;
           background: #000;
         }
         .camera-screen-wrapper video.is-landscape {
           width: 100%;
-          height: auto;
-          max-height: 100%;
-          aspect-ratio: 16 / 9;
+          height: 100%;
+          object-fit: cover;
         }
         .camera-screen-wrapper video.is-portrait {
           height: 100%;
           width: auto;
           max-width: 100%;
-          aspect-ratio: 9 / 16;
+          object-fit: contain;
         }
       </style>
 </head>
@@ -1314,9 +1303,9 @@
     </main>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-    <script src="app.js?v=15"></script>
-    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+    <script src="app.js?v=16"></script>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script src="comms-host.js?v=11"></script>
 </body>
 </html>

@@ -1,5 +1,9 @@
+import uuid
 from collections import defaultdict
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+from config.config import LIVEKIT_URL
+from app.Http.Controllers import comms_controller as ctrl
 
 router = APIRouter(tags=["Referee Camera"])
 
@@ -18,6 +22,51 @@ VALID_SLOTS = {
 rooms: dict[str, dict[str, dict[str, object]]] = defaultdict(
     lambda: defaultdict(lambda: {"referee": None, "admins": set()})
 )
+
+
+class RefereeCamTokenRequest(BaseModel):
+    match_id: str = "default"
+    slot_id: str
+    role: str = "admin"  # "referee" | "admin"
+
+
+@router.post("/api/referee-cam/token")
+async def create_referee_cam_token(payload: RefereeCamTokenRequest):
+    slot_id = str(payload.slot_id or "").strip().lower()
+    if slot_id not in VALID_SLOTS:
+        raise HTTPException(status_code=400, detail="Slot kamera tidak valid.")
+
+    match_id = str(payload.match_id or "default").strip() or "default"
+    role = "referee" if payload.role == "referee" else "admin"
+    room_name = f"ops-refcam-{match_id}-{slot_id}"
+    identity = f"{role}-{slot_id}-{uuid.uuid4().hex[:6]}"
+    display_name = (
+        f"Referee ({VALID_SLOTS[slot_id]})"
+        if role == "referee"
+        else f"Command Center ({VALID_SLOTS[slot_id]})"
+    )
+
+    try:
+        token = ctrl.create_livekit_token(
+            identity=identity,
+            name=display_name,
+            room_name=room_name,
+            can_publish=(role == "referee"),
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Gagal membuat token LiveKit kamera: {exc}",
+        )
+
+    return {
+        "success": True,
+        "url": LIVEKIT_URL,
+        "token": token,
+        "room_name": room_name,
+        "slot_id": slot_id,
+        "label": VALID_SLOTS[slot_id],
+    }
 
 
 @router.get("/api/referee-cam/status/{match_id}")
