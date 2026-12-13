@@ -800,6 +800,135 @@
             padding: 16px;
         }
     </style>
+    <style>
+        /* Area Camera terkunci pas 1 layar tanpa scroll */
+        #cameraView {
+          height: calc(100dvh - 108px);
+          min-height: 520px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          overflow: hidden;
+          position: relative;
+        }
+      
+        .cam-topbar {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 10px;
+          flex-shrink: 0;
+          padding: 6px 12px;
+          background: #0d151e;
+          border: 1px solid var(--line);
+          border-radius: 8px;
+        }
+      
+        .cam-topbar-left, .cam-topbar-right {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+      
+        /* Popover melayang untuk pemilihan kamera (tidak memakan ruang grid) */
+        .cam-picker-popover {
+          position: absolute;
+          top: 46px;
+          right: 12px;
+          z-index: 50;
+          width: 320px;
+          padding: 14px;
+          background: #0d151e;
+          border: 1px solid var(--lime);
+          border-radius: 10px;
+          box-shadow: 0 16px 36px rgba(0, 0, 0, 0.75);
+          display: none;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .cam-picker-popover.open {
+          display: flex;
+        }
+      
+        /* Grid 4 kolom x 2 baris presisi tanpa scroll */
+        #cameraFeedsGrid {
+          flex: 1;
+          min-height: 0;
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          grid-template-rows: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+      
+        .cam-feed-tile {
+          min-width: 0;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
+          background: #090e14;
+          border: 1px solid var(--line);
+          border-radius: 8px;
+          overflow: hidden;
+        }
+      
+        .cam-tile-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 8px;
+          background: #101923;
+          border-bottom: 1px solid var(--line);
+          flex-shrink: 0;
+          font-size: 10px;
+        }
+      
+        .cam-tile-actions {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+      
+        .cam-orient-tag {
+          padding: 1px 5px;
+          border-radius: 4px;
+          font: 9px 'DM Mono', monospace;
+          background: #1e293b;
+          color: #93c5fd;
+        }
+      
+        .camera-screen-wrapper {
+          position: relative;
+          flex: 1;
+          min-height: 0;
+          width: 100%;
+          background: #000;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+        }
+      
+        /* Penyesuaian otomatis Landscape vs Portrait di dalam sel 4x2 */
+        .camera-screen-wrapper video {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          background: #000;
+        }
+        .camera-screen-wrapper video.is-landscape {
+          width: 100%;
+          height: auto;
+          max-height: 100%;
+          aspect-ratio: 16 / 9;
+        }
+        .camera-screen-wrapper video.is-portrait {
+          height: 100%;
+          width: auto;
+          max-width: 100%;
+          aspect-ratio: 9 / 16;
+        }
+      </style>
 </head>
 
 <body>
@@ -919,53 +1048,47 @@
             </section>
 
             <!-- MENU KHUSUS KAMERA WASIT (MULTI-SCREEN GRID · 8 KAMERA · 4 TIM) -->
-            <section class="camera-section" id="cameraView" style="display: none;">
-                <div class="camera-grid">
-                    <div class="camera-selector-panel">
-                        <div class="panel-head">
-                            <div>
-                                <small>REFEREE UNITS · 8 FEEDS</small>
-                                <h2>DAFTAR KAMERA WASIT</h2>
-                            </div>
-                        </div>
-
-                        <select id="cameraSlotSelect" class="camera-list-select" size="8">
-                            <option value="red-1" data-team="red" data-label="CAMERA 1 · RED TEAM" selected>camera 1 red team</option>
-                            <option value="red-2" data-team="red" data-label="CAMERA 2 · RED TEAM">camera 2 red team</option>
-                            <option value="blue-1" data-team="blue" data-label="CAMERA 1 · BLUE TEAM">camera 1 blue team</option>
-                            <option value="blue-2" data-team="blue" data-label="CAMERA 2 · BLUE TEAM">camera 2 blue team</option>
-                            <option value="green-1" data-team="green" data-label="CAMERA 1 · GREEN TEAM">camera 1 green team</option>
-                            <option value="green-2" data-team="green" data-label="CAMERA 2 · GREEN TEAM">camera 2 green team</option>
-                            <option value="black-1" data-team="black" data-label="CAMERA 1 · BLACK TEAM">camera 1 black team</option>
-                            <option value="black-2" data-team="black" data-label="CAMERA 2 · BLACK TEAM">camera 2 black team</option>
-                        </select>
-
-                        <div class="camera-confirm-footer">
-                            <span class="camera-selected-hint" id="selectedCameraText">Pilihan: camera 1 red team</span>
-                            <button type="button" class="btn-confirm-cam" id="confirmCameraBtn">✓ CONFIRM CAMERA</button>
-                        </div>
+            <!-- MENU KHUSUS KAMERA WASIT (4x2 FULL SCREEN TANPA SCROLL + POPOVER) -->
+            <section id="cameraView" style="display:none;">
+                <div class="cam-topbar">
+                    <div class="cam-topbar-left">
+                        <strong style="font-size:12px;letter-spacing:1px;">REFEREE LIVE MATRIX (4×2)</strong>
+                        <span id="activeScreenCountBadge" class="match-status-pill active">0 / 8 LAYAR AKTIF</span>
                     </div>
-
-                    <div class="camera-monitor-panel">
-                        <div class="panel-head">
-                            <div>
-                                <small>MULTI-SCREEN REFEREE MONITOR</small>
-                                <h2>LIVE CAMERA FEEDS</h2>
-                            </div>
-                            <div class="map-head-actions">
-                                <span class="camera-badge-pill" id="activeScreenCountBadge">0 LAYAR AKTIF</span>
-                                <button type="button" class="btn-mini" id="clearAllCamerasBtn">CLEAR ALL</button>
-                            </div>
-                        </div>
-
-                        <div id="cameraFeedsGrid" class="camera-feeds-grid">
-                            <div class="camera-grid-empty" id="cameraGridEmpty">
-                                Belum ada kamera yang dikonfirmasi.<br>
-                                Pilih kamera di sebelah kiri lalu klik <strong>✓ CONFIRM CAMERA</strong> untuk menambah layar.
-                            </div>
-                        </div>
+                    <div class="cam-topbar-right">
+                        <button type="button" id="toggleCamPickerBtn" class="btn-enter-match" style="padding:6px 12px;font-size:11px;">
+                            + PILIH KAMERA
+                        </button>
+                        <button type="button" id="clearAllCamerasBtn" class="btn-remove-cam" style="padding:6px 10px;font-size:11px;">
+                            ✕ TUTUP SEMUA
+                        </button>
                     </div>
                 </div>
+
+                <div id="camPickerPopover" class="cam-picker-popover">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <strong style="font-size:11px;letter-spacing:1px;color:var(--lime);">DAFTAR KAMERA WASIT</strong>
+                        <button type="button" id="closeCamPickerBtn" class="btn-remove-cam">✕</button>
+                    </div>
+                    <select id="cameraSlotSelect" style="width:100%;padding:8px;background:#090d12;color:#fff;border:1px solid var(--line);border-radius:6px;">
+                        <option value="red-1" data-team="red" data-label="CAMERA 1 · RED TEAM">Camera 1 · Red Team</option>
+                        <option value="red-2" data-team="red" data-label="CAMERA 2 · RED TEAM">Camera 2 · Red Team</option>
+                        <option value="blue-1" data-team="blue" data-label="CAMERA 1 · BLUE TEAM">Camera 1 · Blue Team</option>
+                        <option value="blue-2" data-team="blue" data-label="CAMERA 2 · BLUE TEAM">Camera 2 · Blue Team</option>
+                        <option value="green-1" data-team="green" data-label="CAMERA 1 · GREEN TEAM">Camera 1 · Green Team</option>
+                        <option value="green-2" data-team="green" data-label="CAMERA 2 · GREEN TEAM">Camera 2 · Green Team</option>
+                        <option value="black-1" data-team="black" data-label="CAMERA 1 · BLACK TEAM">Camera 1 · Black Team</option>
+                        <option value="black-2" data-team="black" data-label="CAMERA 2 · BLACK TEAM">Camera 2 · Black Team</option>
+                    </select>
+                    <small id="selectedCameraText" style="color:var(--muted);font:10px 'DM Mono',monospace;">Pilihan: Camera 1 · Red Team</small>
+                    <button type="button" id="confirmCameraBtn" class="btn-enter-match" style="width:100%;">✓ CONFIRM CAMERA</button>
+                </div>
+
+                <div id="cameraGridEmpty" class="browse-empty-box" style="margin:auto;">
+                    Belum ada layar kamera aktif. Klik <strong>+ PILIH KAMERA</strong> di pojok kanan atas untuk menampilkan hingga 8 kamera sekaligus.
+                </div>
+
+                <div id="cameraFeedsGrid"></div>
             </section>
 
             <!-- GHOST MODE WATCH: pemain yang sedang kebal (Ghost Mode / Rover) -->

@@ -1797,7 +1797,7 @@ function switchAdminMenu(mode) {
         if (overviewEl) overviewEl.style.display = 'none';
         if (lowerGridEl) lowerGridEl.style.display = 'none';
         if (commsHostEl) commsHostEl.style.display = 'none';
-        if (cameraViewEl) cameraViewEl.style.display = 'block';
+        if (cameraViewEl) cameraViewEl.style.display = 'flex';
     } else {
         document.body.classList.add('view-overview');
         if (navOverview) navOverview.classList.add('active');
@@ -1820,7 +1820,7 @@ function updateCameraGridLayout() {
     const count = activeCameraFeeds.size;
 
     if (countBadge) {
-        countBadge.textContent = `${count} LAYAR AKTIF`;
+        countBadge.textContent = `${count} / 8 LAYAR AKTIF`;
     }
 
     if (emptyEl) {
@@ -1828,24 +1828,39 @@ function updateCameraGridLayout() {
     }
 
     if (gridEl) {
+        gridEl.style.display = count === 0 ? 'none' : 'grid';
         gridEl.classList.toggle('multi-cam', count >= 2);
     }
 }
 
-function setTileState(feed, statusText, isStreaming = false) {
+function applyFeedOrientation(feed, forcedOrientation = null) {
+    if (!feed || !feed.videoEl) return;
+    let orientation = forcedOrientation;
+
+    if (!orientation) {
+        const vw = feed.videoEl.videoWidth || 0;
+        const vh = feed.videoEl.videoHeight || 0;
+        if (!vw || !vh) return;
+        orientation = vw >= vh ? 'landscape' : 'portrait';
+    }
+
+    const isLandscape = orientation === 'landscape';
+    feed.videoEl.classList.toggle('is-landscape', isLandscape);
+    feed.videoEl.classList.toggle('is-portrait', !isLandscape);
+
+    if (feed.orientEl) {
+        feed.orientEl.textContent = isLandscape ? 'LANDSCAPE' : 'PORTRAIT';
+    }
+}
+
+function setTileState(feed, statusText, isLive) {
     if (!feed) return;
     if (feed.statusEl) {
         feed.statusEl.textContent = statusText;
-        feed.statusEl.classList.toggle('live', isStreaming);
+        feed.statusEl.classList.toggle('live', Boolean(isLive));
     }
     if (feed.overlayEl) {
-        feed.overlayEl.style.display = isStreaming ? 'none' : 'flex';
-        const spanEl = feed.overlayEl.querySelector('span');
-        if (spanEl) {
-            spanEl.textContent = statusText === 'KAMERA OFFLINE'
-                ? 'Kamera wasit pada slot ini belum menyalakan Start Live.'
-                : 'Menunggu stream video dari perangkat kamera wasit...';
-        }
+        feed.overlayEl.style.display = isLive ? 'none' : 'flex';
     }
 }
 
@@ -1854,10 +1869,13 @@ function removeCameraSlot(slotId, persist = true) {
     if (!feed) return;
 
     if (feed.pc) {
-        feed.pc.close();
+        try { feed.pc.close(); } catch (_) {}
     }
     if (feed.ws) {
-        feed.ws.close();
+        try { feed.ws.close(); } catch (_) {}
+    }
+    if (feed.videoEl) {
+        feed.videoEl.srcObject = null;
     }
     if (feed.tileEl) {
         feed.tileEl.remove();
@@ -1889,6 +1907,7 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
         <div class="cam-tile-header">
             <span class="camera-badge-pill team-${teamKey}">${labelText}</span>
             <div class="cam-tile-actions">
+                <span class="cam-orient-tag">AUTO</span>
                 <span class="cam-tile-status">CONNECTING...</span>
                 <button type="button" class="btn-remove-cam" title="Tutup layar ini">✕</button>
             </div>
@@ -1896,7 +1915,7 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
         <div class="camera-screen-wrapper">
             <div class="camera-empty-overlay">
                 <strong>${labelText}</strong>
-                <span style="margin-top:6px;">Menyambungkan ke server kamera wasit...</span>
+                <span style="margin-top:4px;font-size:11px;">Menyambungkan ke server kamera wasit...</span>
             </div>
             <video autoplay playsinline muted></video>
         </div>
@@ -1904,6 +1923,7 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
 
     const videoEl = tileEl.querySelector('video');
     const statusEl = tileEl.querySelector('.cam-tile-status');
+    const orientEl = tileEl.querySelector('.cam-orient-tag');
     const overlayEl = tileEl.querySelector('.camera-empty-overlay');
     const removeBtn = tileEl.querySelector('.btn-remove-cam');
 
@@ -1913,8 +1933,12 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
         tileEl,
         videoEl,
         statusEl,
+        orientEl,
         overlayEl
     };
+
+    videoEl.addEventListener('loadedmetadata', () => applyFeedOrientation(feed));
+    videoEl.addEventListener('resize', () => applyFeedOrientation(feed));
 
     removeBtn.addEventListener('click', () => {
         removeCameraSlot(slotId, true);
@@ -1935,7 +1959,7 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
 
     ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'admin-ready', slot_id: slotId }));
-        setTileState(feed, 'STANDBY · WAITING FEED', false);
+        setTileState(feed, 'STANDBY · WAITING', false);
     };
 
     ws.onmessage = async (event) => {
@@ -1949,7 +1973,8 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
             pc.ontrack = (e) => {
                 if (e.streams && e.streams[0] && feed.videoEl) {
                     feed.videoEl.srcObject = e.streams[0];
-                    setTileState(feed, 'LIVE FEED', true);
+                    setTileState(feed, 'LIVE', true);
+                    applyFeedOrientation(feed);
                 }
             };
 
@@ -1977,10 +2002,15 @@ function addOrReconnectCameraSlot(slotId, labelText, teamKey, persist = true) {
             } catch (err) {
                 console.warn(`Admin Camera ICE error (${slotId}):`, err);
             }
+        } else if (msg.type === 'orientation' && msg.orientation) {
+            applyFeedOrientation(feed, msg.orientation);
         } else if (msg.type === 'referee-status') {
-            if (!msg.online) {
+            if (msg.online) {
+                ws.send(JSON.stringify({ type: 'admin-ready', slot_id: slotId }));
+                setTileState(feed, 'CONNECTING...', false);
+            } else {
                 if (feed.videoEl) feed.videoEl.srcObject = null;
-                setTileState(feed, 'KAMERA OFFLINE', false);
+                setTileState(feed, 'OFFLINE', false);
             }
         }
     };
@@ -2022,6 +2052,30 @@ function initNavigationAndCameraMenu() {
     const selectedText = document.getElementById('selectedCameraText');
     const confirmBtn = document.getElementById('confirmCameraBtn');
     const clearAllCamBtn = document.getElementById('clearAllCamerasBtn');
+    const togglePickerBtn = document.getElementById('toggleCamPickerBtn');
+    const closePickerBtn = document.getElementById('closeCamPickerBtn');
+    const pickerPopover = document.getElementById('camPickerPopover');
+
+    if (togglePickerBtn && pickerPopover) {
+        togglePickerBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            pickerPopover.classList.toggle('open');
+        });
+    }
+
+    if (closePickerBtn && pickerPopover) {
+        closePickerBtn.addEventListener('click', () => {
+            pickerPopover.classList.remove('open');
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (pickerPopover && pickerPopover.classList.contains('open')) {
+            if (!pickerPopover.contains(e.target) && e.target !== togglePickerBtn) {
+                pickerPopover.classList.remove('open');
+            }
+        }
+    });
 
     syncCameraFeedsFromStorage();
 
@@ -2114,6 +2168,7 @@ function initNavigationAndCameraMenu() {
                 opt.dataset.team || 'red',
                 true
             );
+            if (pickerPopover) pickerPopover.classList.remove('open');
         });
     }
 

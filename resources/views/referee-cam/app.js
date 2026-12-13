@@ -2,11 +2,11 @@ const API_BASE = window.OPS_API_BASE || (window.location.protocol === 'file:' ? 
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 const RTC_CONFIG = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+  iceCandidatePoolSize: 2,
 };
 
-// Target kualitas 480p jernih namun ringan untuk multi-kamera
-const VIDEO_MAX_WIDTH = 854;
-const VIDEO_MAX_HEIGHT = 480;
+const VIDEO_IDEAL_WIDTH = 640;
+const VIDEO_IDEAL_HEIGHT = 480;
 const VIDEO_MAX_FPS = 20;
 const VIDEO_MAX_BITRATE = 550000; // 550 kbps
 
@@ -15,10 +15,15 @@ const slotSelect = document.getElementById("slotSelect");
 const facingSelect = document.getElementById("facingSelect");
 const btnStart = document.getElementById("btnStart");
 const btnFlip = document.getElementById("btnFlip");
-const btnStop = document.getElementById("btnStop");
+const btnFlipFs = document.getElementById("btnFlipFs");
+const btnExitLive = document.getElementById("btnExitLive");
 const liveBadge = document.getElementById("liveBadge");
+const fsLiveBadge = document.getElementById("fsLiveBadge");
 const activeSlotLabel = document.getElementById("activeSlotLabel");
+const fsSlotLabel = document.getElementById("fsSlotLabel");
+const fsOrientBadge = document.getElementById("fsOrientBadge");
 const connText = document.getElementById("connText");
+const fsConnText = document.getElementById("fsConnText");
 const refereeVideo = document.getElementById("refereeVideo");
 const logBox = document.getElementById("logBox");
 
@@ -31,6 +36,7 @@ let isStreamingIntent = false;
 let pendingCandidates = [];
 let wsReconnectTimer = null;
 let rtcReconnectTimer = null;
+let lastOrientation = "";
 
 function writeLog(message) {
   const now = new Date().toLocaleTimeString("id-ID");
@@ -47,10 +53,60 @@ function getSelectedSlot() {
   };
 }
 
+function updateSlotLabels() {
+  const label = getSelectedSlot().label;
+  activeSlotLabel.textContent = label;
+  fsSlotLabel.textContent = label;
+}
+
 function setStatus(isLive, text) {
-  liveBadge.textContent = isLive ? "LIVE" : "OFFLINE";
+  const badgeLabel = isLive ? "LIVE" : "OFFLINE";
+  liveBadge.textContent = badgeLabel;
   liveBadge.classList.toggle("live", isLive);
+  fsLiveBadge.textContent = badgeLabel;
+  fsLiveBadge.classList.toggle("live", isLive);
   connText.textContent = text;
+  fsConnText.textContent = text;
+}
+
+function enterFullscreenLive() {
+  document.body.classList.add("is-fullscreen");
+  if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+}
+
+function exitFullscreenLive() {
+  document.body.classList.remove("is-fullscreen");
+  if (document.exitFullscreen && document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+function getCurrentOrientation() {
+  const vw = refereeVideo.videoWidth || 0;
+  const vh = refereeVideo.videoHeight || 0;
+  if (vw > 0 && vh > 0) {
+    return vw >= vh ? "landscape" : "portrait";
+  }
+  return window.innerWidth >= window.innerHeight ? "landscape" : "portrait";
+}
+
+function syncOrientation(forceSend = false) {
+  const orientation = getCurrentOrientation();
+  fsOrientBadge.textContent = orientation.toUpperCase();
+
+  if (orientation !== lastOrientation || forceSend) {
+    lastOrientation = orientation;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "orientation",
+        orientation,
+        width: refereeVideo.videoWidth || 0,
+        height: refereeVideo.videoHeight || 0,
+      }));
+    }
+  }
 }
 
 async function requestWakeLock() {
@@ -75,36 +131,57 @@ async function releaseWakeLock() {
 }
 
 async function openCamera(facingMode) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("Browser tidak mendukung akses kamera (pastikan memakai HTTPS / Safari).");
+  }
+
   if (localStream) {
     localStream.getTracks().forEach((track) => track.stop());
   }
 
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
+  // Urutan constraint fleksibel agar lolos di iOS Safari (portrait maupun landscape)
+  const constraintAttempts = [
+    {
       video: {
         facingMode: { ideal: facingMode },
-        width: { ideal: VIDEO_MAX_WIDTH, max: VIDEO_MAX_WIDTH },
-        height: { ideal: VIDEO_MAX_HEIGHT, max: VIDEO_MAX_HEIGHT },
-        frameRate: { ideal: VIDEO_MAX_FPS, max: VIDEO_MAX_FPS },
-      },
-      audio: false,
-    });
-  } catch (_) {
-    // Fallback otomatis bila sensor kamera HP hanya mendukung rasio 4:3 (640x480)
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: facingMode },
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: VIDEO_IDEAL_WIDTH },
+        height: { ideal: VIDEO_IDEAL_HEIGHT },
         frameRate: { ideal: VIDEO_MAX_FPS },
       },
       audio: false,
-    });
+    },
+    {
+      video: { facingMode: { ideal: facingMode } },
+      audio: false,
+    },
+    {
+      video: true,
+      audio: false,
+    },
+  ];
+
+  let stream = null;
+  let lastErr = null;
+  for (const constraints of constraintAttempts) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!stream) {
+    throw lastErr || new Error("Tidak dapat mengakses kamera perangkat.");
   }
 
   localStream = stream;
+  refereeVideo.setAttribute("playsinline", "");
+  refereeVideo.setAttribute("webkit-playsinline", "");
+  refereeVideo.muted = true;
   refereeVideo.srcObject = stream;
+  await refereeVideo.play().catch(() => {});
+  syncOrientation(true);
   return stream;
 }
 
@@ -121,15 +198,17 @@ async function sendOffer() {
 
   localStream.getTracks().forEach((track) => {
     const sender = pc.addTrack(track, localStream);
-    if (track.kind === "video" && sender.getParameters) {
-      const params = sender.getParameters();
-      if (!params.encodings || !params.encodings.length) {
-        params.encodings = [{}];
+    // Dibungkus try/catch karena iOS Safari bisa melempar error sinkron sebelum negosiasi SDP
+    try {
+      if (track.kind === "video" && typeof sender.getParameters === "function") {
+        const params = sender.getParameters();
+        if (params && Array.isArray(params.encodings) && params.encodings.length > 0) {
+          params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
+          params.encodings[0].maxFramerate = VIDEO_MAX_FPS;
+          sender.setParameters(params).catch(() => {});
+        }
       }
-      params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
-      params.encodings[0].maxFramerate = VIDEO_MAX_FPS;
-      sender.setParameters(params).catch(() => {});
-    }
+    } catch (_) {}
   });
 
   pc.onicecandidate = (event) => {
@@ -144,6 +223,7 @@ async function sendOffer() {
     if (iceState === "connected" || iceState === "completed") {
       clearTimeout(rtcReconnectTimer);
       setStatus(true, "LIVE di Admin Dashboard (480p)");
+      syncOrientation(true);
     } else if (iceState === "disconnected" || iceState === "failed") {
       setStatus(false, "Sinyal goyang · menyambung ulang...");
       clearTimeout(rtcReconnectTimer);
@@ -162,12 +242,13 @@ async function sendOffer() {
     writeLog(`WebRTC state: ${state}`);
     if (state === "connected") {
       setStatus(true, "LIVE di Admin Dashboard (480p)");
+      syncOrientation(true);
     } else if (state === "disconnected" || state === "failed") {
       setStatus(false, "Koneksi video terputus");
     }
   };
 
-  const offer = await pc.createOffer();
+  const offer = await pc.createOffer({ offerToReceiveVideo: false, offerToReceiveAudio: false });
   await pc.setLocalDescription(offer);
   ws.send(JSON.stringify({ type: "offer", sdp: pc.localDescription }));
   writeLog("Offer video 480p dikirim ke Command Center.");
@@ -180,12 +261,10 @@ function startOfferRetryLoop(matchId, slot) {
       clearInterval(offerRetryTimer);
       return;
     }
-    // Jika koneksi WS terputus diam-diam oleh jaringan 5G, sambungkan ulang
     if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
       connectWebSocket(matchId, slot);
       return;
     }
-    // Selama Admin belum membalas answer (remoteDescription masih kosong), kirim ulang offer
     if (ws.readyState === WebSocket.OPEN && (!pc || !pc.remoteDescription)) {
       await sendOffer();
     }
@@ -205,6 +284,7 @@ function connectWebSocket(matchId, slot) {
   ws.onopen = async () => {
     setStatus(true, "Menunggu Admin menekan CONFIRM...");
     writeLog(`Terhubung ke channel ${matchId}/${slot.id}`);
+    syncOrientation(true);
     await sendOffer();
     startOfferRetryLoop(matchId, slot);
   };
@@ -219,6 +299,7 @@ function connectWebSocket(matchId, slot) {
       pendingCandidates = [];
       clearInterval(offerRetryTimer);
       setStatus(true, "LIVE di Admin Dashboard (480p)");
+      syncOrientation(true);
       writeLog("Admin Dashboard menerima stream 480p.");
     } else if (msg.type === "ice-candidate" && msg.candidate && pc) {
       if (!pc.remoteDescription) {
@@ -232,6 +313,7 @@ function connectWebSocket(matchId, slot) {
       }
     } else if (msg.type === "admin-ready") {
       writeLog("Admin memilih slot ini, mengirim ulang stream...");
+      syncOrientation(true);
       await sendOffer();
     }
   };
@@ -258,15 +340,17 @@ async function startLive() {
   isStreamingIntent = true;
   const matchId = (matchIdInput.value || "default").trim();
   const slot = getSelectedSlot();
-  activeSlotLabel.textContent = slot.label;
+  updateSlotLabels();
 
   try {
     await requestWakeLock();
     await openCamera(facingSelect.value);
-    writeLog(`Kamera 480p aktif untuk ${slot.label}`);
+    enterFullscreenLive();
+    writeLog(`Kamera aktif (fullscreen) untuk ${slot.label}`);
     connectWebSocket(matchId, slot);
   } catch (err) {
     isStreamingIntent = false;
+    exitFullscreenLive();
     await releaseWakeLock();
     setStatus(false, "Gagal membuka kamera");
     writeLog(`Error: ${err.message}`);
@@ -286,8 +370,9 @@ function stopLive(shouldLog = true) {
   isStreamingIntent = false;
   clearTimeout(wsReconnectTimer);
   clearTimeout(rtcReconnectTimer);
-  clearInterval(offerRetryTimer); // <-- tambahkan ini
+  clearInterval(offerRetryTimer);
   pendingCandidates = [];
+  lastOrientation = "";
 
   if (pc) {
     pc.close();
@@ -302,12 +387,17 @@ function stopLive(shouldLog = true) {
     localStream = null;
   }
   releaseWakeLock();
+  exitFullscreenLive();
   refereeVideo.srcObject = null;
   setStatus(false, "Stream dihentikan");
-  if (shouldLog) writeLog("Stream kamera wasit dihentikan.");
+  if (shouldLog) writeLog("Keluar dari mode live, kembali ke tampilan awal.");
 }
 
-// Aktifkan kembali WakeLock & kirim ulang stream jika wasit sempat keluar tab lalu kembali
+refereeVideo.addEventListener("loadedmetadata", () => syncOrientation(true));
+refereeVideo.addEventListener("resize", () => syncOrientation(true));
+window.addEventListener("orientationchange", () => setTimeout(() => syncOrientation(true), 250));
+window.addEventListener("resize", () => syncOrientation(false));
+
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState === "visible" && isStreamingIntent) {
     await requestWakeLock();
@@ -319,9 +409,8 @@ document.addEventListener("visibilitychange", async () => {
   }
 });
 
-slotSelect.addEventListener("change", () => {
-  activeSlotLabel.textContent = getSelectedSlot().label;
-});
+slotSelect.addEventListener("change", updateSlotLabels);
 btnStart.addEventListener("click", startLive);
 btnFlip.addEventListener("click", flipCamera);
-btnStop.addEventListener("click", () => stopLive(true));
+btnFlipFs.addEventListener("click", flipCamera);
+btnExitLive.addEventListener("click", () => stopLive(true));
