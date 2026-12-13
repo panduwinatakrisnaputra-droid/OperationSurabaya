@@ -30,6 +30,7 @@ let baseSyncBusy = false;
 let tacticalMap = null;
 let playerMarkersLayer = null;
 let baseMarkersLayer = null;
+let qrStationsLayer = null;
 let hasAutoZoomedFirstGps = false;
 let firstGpsCoords = null;
 
@@ -53,6 +54,7 @@ function initTacticalMap() {
     }).addTo(tacticalMap);
 
     baseMarkersLayer = L.layerGroup().addTo(tacticalMap);
+    qrStationsLayer = L.layerGroup().addTo(tacticalMap);
     playerMarkersLayer = L.layerGroup().addTo(tacticalMap);
 
     setTimeout(() => {
@@ -991,6 +993,65 @@ async function syncBaseLocations() {
         /* diam: refreshDashboard tetap menjadi sumber utama */
     } finally {
         baseSyncBusy = false;
+    }
+}
+
+// ==============================
+// QR UPGRADE STATIONS (GPS dari HP penjaga, halaman /gps-qrcode/)
+// ==============================
+
+let qrStationsBusy = false;
+let qrStationsMatchId = null;
+
+function qrStationIcon(stale) {
+    return L.divIcon({
+        className: '',
+        html: `<div style="width:26px;height:26px;display:grid;place-items:center;background:#0a1017;border:2px solid #ffb020;border-radius:4px;color:#ffb020;font:800 13px monospace;box-shadow:0 0 10px #ffb020;opacity:${stale ? 0.45 : 1}">⬆</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+    });
+}
+
+function escapeQrHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Sinkron cepat (3 dtk) posisi stasiun QR upgrade senjata ke peta taktis. */
+async function syncQrStations() {
+    if (qrStationsBusy || !tacticalMap || !qrStationsLayer) return;
+    if (!selectedMatchId || activeViewMode === 'summary') {
+        qrStationsLayer.clearLayers();
+        return;
+    }
+    const matchId = selectedMatchId;
+    qrStationsBusy = true;
+    try {
+        const res = await api(`/api/matches/${matchId}/gps-qrcode`);
+        if (matchId !== selectedMatchId) return;
+        if (qrStationsMatchId !== matchId) {
+            qrStationsMatchId = matchId;
+            qrStationsLayer.clearLayers();
+        }
+        qrStationsLayer.clearLayers();
+        const now = Date.now();
+        (res.stations || []).forEach(st => {
+            const lat = Number(st.latitude), lng = Number(st.longitude);
+            if (st.active === false || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+            const age = now - new Date(st.updated_at).getTime();
+            if (Number.isFinite(age) && age > 120000) return;
+            const ageSec = Number.isFinite(age) ? Math.max(0, Math.round(age / 1000)) : 0;
+            L.marker([lat, lng], { icon: qrStationIcon(age > 30000) })
+                .addTo(qrStationsLayer)
+                .bindPopup(
+                    `<strong style="color:#ffb020;">${escapeQrHtml(st.station_name || 'QR UPGRADE')}</strong><br>` +
+                    `<span>QR UPGRADE SENJATA</span><br>` +
+                    `<small style="color:#8b949e;">±${Math.round(st.accuracy || 0)} m · ${ageSec} dtk lalu<br>${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`
+                );
+        });
+    } catch (e) {
+        /* diam: jangan ganggu dashboard bila endpoint belum tersedia */
+    } finally {
+        qrStationsBusy = false;
     }
 }
 
@@ -2460,3 +2521,5 @@ refreshTimer = setInterval(() => {
 }, 8000);
 
 setInterval(syncBaseLocations, 2000);
+setInterval(syncQrStations, 3000);
+syncQrStations();
