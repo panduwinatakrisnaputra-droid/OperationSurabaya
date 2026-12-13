@@ -11,17 +11,21 @@ TEAM_CATALOG = [
     {"team_code":"BLACK", "team_name":"BLACK", "team_color":"#000000"},
 ]
 
-def _teams_for_match(match_id):
-    config = supabase.table("match_teams").select("team_id,capacity,team_order,teams(id,team_code,team_name,team_color)").eq("match_id", match_id).order("team_order").execute().data or []
-    counts = supabase.table("match_players").select("team_id").eq("match_id", match_id).execute().data or []
+def _teams_by_match(match_ids):
+    if not match_ids:
+        return {}
+    config = supabase.table("match_teams").select("match_id,team_id,capacity,team_order,teams(id,team_code,team_name,team_color)").in_("match_id", match_ids).order("team_order").execute().data or []
+    counts = supabase.table("match_players").select("match_id,team_id").in_("match_id", match_ids).execute().data or []
     count_map = {}
     for row in counts:
-        count_map[row["team_id"]] = count_map.get(row["team_id"], 0) + 1
-    result = []
+        key = (row["match_id"], row["team_id"])
+        count_map[key] = count_map.get(key, 0) + 1
+    result = {match_id: [] for match_id in match_ids}
     for row in config:
         team = row.get("teams") or {}
-        total = count_map.get(row["team_id"], 0)
-        result.append({**team, "capacity": row["capacity"], "total": total, "available": max(0, row["capacity"]-total)})
+        match_id = row["match_id"]
+        total = count_map.get((match_id, row["team_id"]), 0)
+        result.setdefault(match_id, []).append({**team, "capacity": row["capacity"], "total": total, "available": max(0, row["capacity"]-total)})
     return result
 
 def get_rooms(status="all", search="", page=1, page_size=20):
@@ -37,9 +41,10 @@ def get_rooms(status="all", search="", page=1, page_size=20):
             query = query.or_(f"match_name.ilike.%{keyword}%,room_code.ilike.%{keyword}%")
         response = query.range((page-1)*page_size, page*page_size-1).execute()
         matches = response.data or []
+        teams_by_match = _teams_by_match([match["id"] for match in matches])
         data = []
         for match in matches:
-            teams = _teams_for_match(match["id"])
+            teams = teams_by_match.get(match["id"], [])
             data.append({"id":match["id"], "match_name":match["match_name"], "room_code":match.get("room_code"), "status":match["status"], "arena_name":match.get("arena_name"), "teams":teams, "total_players":sum(t["total"] for t in teams), "max_players":sum(t["capacity"] for t in teams), "created_at":match.get("created_at")})
         total = response.count or 0
         return {"success":True, "total_rooms":total, "page":page, "page_size":page_size, "total_pages":(total+page_size-1)//page_size, "data":data}
