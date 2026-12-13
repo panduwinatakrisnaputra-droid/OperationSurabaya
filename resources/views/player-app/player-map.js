@@ -1,7 +1,7 @@
 // ==========================================
 // OPERATION: SURABAYA — PLAYER MAP (Leaflet)
-// Menampilkan: posisi saya (GPS live), rekan satu tim, dan base kedua tim.
-// Posisi MUSUH sengaja TIDAK ditampilkan agar permainan tetap adil.
+// Menampilkan: posisi saya (GPS live), rekan satu tim, dan base tim sendiri.
+// Posisi & base MUSUH sengaja TIDAK ditampilkan agar permainan tetap adil.
 // Bergantung pada global dari app.js: match, player, gameplayOpened,
 // latestMatchPlayers, latestMatchBases, latestGpsCoords, api, teamColor.
 // ==========================================
@@ -187,8 +187,8 @@
 
     // Base
     const rows = [];
-    const codes = new Set([...Object.keys(BASE_COORDS), ...bases.map((b) => String(b.team_code || '').toUpperCase())]);
-    codes.forEach((code) => {
+    // Hanya base tim sendiri; base musuh tidak ditampilkan
+    [team].filter(Boolean).forEach((code) => {
       const pos = BASE_COORDS[code];
       if (!pos) return;
       const info = bases.find((b) => String(b.team_code || '').toUpperCase() === code);
