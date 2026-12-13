@@ -1,0 +1,73 @@
+/* ==========================================
+   PLAYER TACTICAL MAP
+   ========================================== */
+#gameplayPanel .hud-map-btn{
+  height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;
+  border:1px solid rgba(199,243,107,.75);border-radius:4px;background:rgba(18,28,19,.94);
+  color:var(--lime);font:700 10px 'DM Mono',monospace;letter-spacing:1px;cursor:pointer;
+  backdrop-filter:blur(8px)
+}
+#gameplayPanel .hud-map-btn:hover{background:rgba(42,58,29,.97);border-color:var(--lime)}
+
+.pmap-modal{
+  position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;background:#03070df2;
+  padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  gap:8px
+}
+.pmap-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.pmap-head h2{margin:2px 0 0;font:700 22px 'Barlow Condensed',sans-serif;letter-spacing:1px}
+.pmap-head-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pmap-status{font:10px 'DM Mono',monospace;color:var(--lime);padding:0 6px}
+.pmap-status.err{color:#ff858a}
+.pmap-btn{
+  padding:7px 10px;background:transparent;border:1px solid #435365;color:#dce5eb;
+  font:600 10px 'DM Mono',monospace;letter-spacing:1px;cursor:pointer
+}
+.pmap-btn.active{background:var(--lime);border-color:var(--lime);color:#10170a}
+.pmap-canvas{flex:1;min-height:0;border:1px solid var(--line);background:#0a1017;position:relative;z-index:1}
+.pmap-canvas .leaflet-tile-pane{filter:invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%)}
+.pmap-canvas .leaflet-control-attribution{background:rgba(10,16,23,.8)!important;color:var(--muted)!important;font-size:9px!important}
+.pmap-canvas .leaflet-control-attribution a{color:var(--lime)!important}
+.pmap-canvas .leaflet-popup-content-wrapper,.pmap-canvas .leaflet-popup-tip{
+  background:#0d151e!important;color:#e6edf3!important;border:1px solid var(--line);border-radius:2px!important;
+  font-family:'DM Mono',monospace;font-size:11px
+}
+.pmap-info{display:flex;gap:6px;flex-wrap:wrap}
+.pmap-chip{
+  display:flex;flex-direction:column;gap:2px;padding:6px 10px;background:#0b121a;
+  border:1px solid var(--line);border-left:3px solid var(--c,var(--lime));font:10px 'DM Mono',monospace
+}
+.pmap-chip b{letter-spacing:1px;color:var(--c,var(--lime))}
+.pmap-chip span{color:#c4d0d9}
+.pmap-legend{display:flex;gap:14px;flex-wrap:wrap;font:9px 'DM Mono',monospace;color:#aab7c3;letter-spacing:.5px}
+.pmap-legend .muted{margin-left:auto}
+.pmap-legend .lg{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:#fff;vertical-align:middle}
+.pmap-legend .lg.mate{background:var(--lime)}
+.pmap-legend .lg.base{border-radius:1px;background:transparent;border:2px solid var(--lime)}
+
+/* markers */
+.pmap-self{position:relative;width:26px;height:26px}
+.pmap-self i{position:absolute;inset:6px;border-radius:50%;background:#fff;border:3px solid var(--c);box-shadow:0 0 0 2px #000a}
+.pmap-self:before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--c);opacity:.35;animation:pmapPulse 1.8s ease-out infinite}
+@keyframes pmapPulse{0%{transform:scale(.5);opacity:.6}100%{transform:scale(1.4);opacity:0}}
+.pmap-mate{width:16px;height:16px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 0 8px var(--c)}
+.pmap-mate.stale{opacity:.45}
+.pmap-mate.dead{background:#5c6773;border-color:#8b949e;box-shadow:none}
+.pmap-mate.ghost{box-shadow:0 0 0 3px #55cdff88,0 0 12px #55cdff}
+.pmap-base{
+  width:28px;height:28px;display:grid;place-items:center;background:#0a1017;border:2px solid var(--c);
+  color:var(--c);font:800 16px 'Barlow Condensed',sans-serif;box-shadow:0 0 10px var(--c)
+}
+.pmap-base.own{background:var(--c);color:#0a1017}
+.pmap-base.down{opacity:.4;filter:grayscale(1)}
+.pmap-label.leaflet-tooltip{
+  background:rgba(5,10,15,.85);border:1px solid #314253;color:#e6edf3;font:700 9px 'DM Mono',monospace;
+  padding:2px 5px;box-shadow:none
+}
+.pmap-label.leaflet-tooltip:before{display:none}
+.pmap-label.self.leaflet-tooltip{border-color:var(--lime);color:var(--lime)}
+
+@media(max-width:700px){
+  .pmap-head h2{font-size:18px}
+  .pmap-legend .muted{margin-left:0}
+}

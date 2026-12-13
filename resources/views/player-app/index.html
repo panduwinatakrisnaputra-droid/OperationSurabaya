@@ -7,6 +7,8 @@
   <title>OPERATION: SURABAYA — Player Portal</title>
   <link rel="stylesheet" href="style.css?v=29">
   <link rel="stylesheet" href="pose-heal/poseHeal.css?v=4">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="player-map.css?v=1">
 </head>
 
 <body>
@@ -554,6 +556,8 @@
 
           </div>
 
+          <button type="button" id="openMapBtn" class="hud-map-btn" aria-label="Buka peta taktis" title="Peta taktis"><span aria-hidden="true">◈</span> MAP</button>
+
           <!-- GAME ACTION MENU -->
           <div
             class="gameplay-action-dropdown"
@@ -918,6 +922,32 @@
       </div>
 
     </section>
+
+    <!-- ================================== -->
+    <!-- PLAYER TACTICAL MAP -->
+    <!-- ================================== -->
+    <div id="playerMapModal" class="pmap-modal hidden" role="dialog" aria-modal="true" aria-labelledby="playerMapTitle">
+      <div class="pmap-head">
+        <div>
+          <span class="weapon-kicker">TACTICAL MAP</span>
+          <h2 id="playerMapTitle">PETA OPERASI</h2>
+        </div>
+        <div class="pmap-head-actions">
+          <span id="mapStatus" class="pmap-status">Memuat peta...</span>
+          <button type="button" id="mapFollowBtn" class="pmap-btn active" title="Ikuti posisi saya">⌖ IKUTI</button>
+          <button type="button" id="mapFitBtn" class="pmap-btn" title="Tampilkan semua">⤢ SEMUA</button>
+          <button type="button" id="closeMapBtn" class="weapon-qr-close" aria-label="Tutup peta">×</button>
+        </div>
+      </div>
+      <div id="playerTacticalMap" class="pmap-canvas"></div>
+      <div id="mapInfoBar" class="pmap-info"></div>
+      <div class="pmap-legend">
+        <span><i class="lg self"></i>KAMU</span>
+        <span><i class="lg mate"></i>REKAN TIM</span>
+        <span><i class="lg base"></i>BASE</span>
+        <span class="muted">Posisi lawan tidak ditampilkan</span>
+      </div>
+    </div>
 
     <!-- ================================== -->
     <!-- WEAPON UPGRADE QR SCANNER -->
@@ -1314,6 +1344,8 @@
 
   <script src="vendor/face-api.min.js"></script>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
   <script
     src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"
     onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'"
@@ -1321,6 +1353,9 @@
 
   <!-- MAIN PLAYER SCRIPT -->
   <script src="app.js?v=31"></script>
+
+  <!-- PLAYER MAP -->
+  <script src="player-map.js?v=1"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
