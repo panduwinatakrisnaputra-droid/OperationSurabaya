@@ -80,5 +80,10 @@ class PlayerMovementRequest(BaseModel):
     latitude: float
     longitude: float
 
+class SetBaseLocationRequest(BaseModel):
+    player_id: str
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
 class ToggleRequireGunRequest(BaseModel):
     require_gun: bool

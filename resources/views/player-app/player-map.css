@@ -71,3 +71,16 @@
   .pmap-head h2{font-size:18px}
   .pmap-legend .muted{margin-left:0}
 }
+
+#gameplayPanel .hud-setbase-btn{border-color:#ffd166;color:#ffd166;background:rgba(40,30,8,.94)}
+#gameplayPanel .hud-setbase-btn:hover{background:rgba(70,52,12,.97);border-color:#ffe08f}
+.pmap-btn.setbase{border-color:#ffd166;color:#ffd166}
+.pmap-btn:disabled{opacity:.5;cursor:wait}
+.pmap-toast{
+  position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translate(-50%,-20px);z-index:10001;
+  max-width:min(520px,calc(100% - 24px));padding:10px 14px;background:rgba(10,24,12,.96);color:var(--lime);
+  border:1px solid rgba(199,243,107,.7);border-left:4px solid var(--lime);font:11px 'DM Mono',monospace;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s
+}
+.pmap-toast.show{opacity:1;transform:translate(-50%,0)}
+.pmap-toast.err{background:rgba(35,10,14,.96);color:#ff9aa0;border-color:rgba(255,105,105,.85);border-left-color:#ff5d65}

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css?v=29">
   <link rel="stylesheet" href="pose-heal/poseHeal.css?v=4">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="player-map.css?v=1">
+  <link rel="stylesheet" href="player-map.css?v=2">
 </head>
 
 <body>
@@ -556,6 +556,8 @@
 
           </div>
 
+          <button type="button" id="setBaseBtn" data-setbase class="hud-map-btn hud-setbase-btn hidden" aria-label="Tentukan lokasi base tim" title="Tentukan lokasi base tim (sekali)"><span aria-hidden="true">⌖</span> SET BASE</button>
+
           <button type="button" id="openMapBtn" class="hud-map-btn" aria-label="Buka peta taktis" title="Peta taktis"><span aria-hidden="true">◈</span> MAP</button>
 
           <!-- GAME ACTION MENU -->
@@ -934,6 +936,7 @@
         </div>
         <div class="pmap-head-actions">
           <span id="mapStatus" class="pmap-status">Memuat peta...</span>
+          <button type="button" id="mapSetBaseBtn" data-setbase class="pmap-btn setbase hidden" title="Tentukan lokasi base tim (sekali)">⌖ SET BASE</button>
           <button type="button" id="mapFollowBtn" class="pmap-btn active" title="Ikuti posisi saya">⌖ IKUTI</button>
           <button type="button" id="mapFitBtn" class="pmap-btn" title="Tampilkan semua">⤢ SEMUA</button>
           <button type="button" id="closeMapBtn" class="weapon-qr-close" aria-label="Tutup peta">×</button>
@@ -1355,7 +1358,7 @@
   <script src="app.js?v=31"></script>
 
   <!-- PLAYER MAP -->
-  <script src="player-map.js?v=1"></script>
+  <script src="player-map.js?v=2"></script>
 
   <!-- SOCKET.IO -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>

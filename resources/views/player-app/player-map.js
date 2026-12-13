@@ -2,6 +2,8 @@
 // OPERATION: SURABAYA — PLAYER MAP (Leaflet)
 // Menampilkan: posisi saya (GPS live), rekan satu tim, dan base tim sendiri.
 // Posisi & base MUSUH sengaja TIDAK ditampilkan agar permainan tetap adil.
+// Lokasi base ditentukan SEKALI oleh pemain nomor 1 tiap tim (tombol SET BASE),
+// disimpan di server (match_teams.base_latitude/longitude) dan dibaca dari /health.
 // Bergantung pada global dari app.js: match, player, gameplayOpened,
 // latestMatchPlayers, latestMatchBases, latestGpsCoords, api, teamColor.
 // ==========================================
@@ -9,11 +11,6 @@
   'use strict';
 
   const FALLBACK_CENTER = [-7.2758, 112.7949]; // Arena PENS Surabaya (sama dengan admin)
-  // Koordinat base. Ganti lewat window.OPS_BASE_COORDS = { RED: [lat,lng], BLUE: [lat,lng], ... }
-  const BASE_COORDS = Object.assign(
-    { RED: [-7.2758, 112.7940], BLUE: [-7.2758, 112.7958] },
-    window.OPS_BASE_COORDS || {}
-  );
   const POLL_MS = 3000;
   const STALE_MS = 30000;   // > 30 dtk: marker rekan dipudarkan
   const LOST_MS = 120000;   // > 2 menit: marker rekan disembunyikan
@@ -31,10 +28,16 @@
   let busy = false;
   const mateGps = new Map();      // player_id -> { lat, lng, at }
   const mateMarkers = new Map();  // player_id -> L.Marker
-  const baseMarkers = new Map();  // team_code -> L.Marker
+  let baseMarker = null;          // marker base tim sendiri
   let selfMarker = null;
   let selfAccuracyCircle = null;
 
+  const ownBase = () => {
+    const list = (typeof latestMatchBases !== 'undefined' && latestMatchBases) || [];
+    return list.find((b) => String(b.team_code || '').toUpperCase() === ownTeam()) || null;
+  };
+  const hasBasePos = (b) => b && b.base_latitude != null && b.base_longitude != null &&
+    Number.isFinite(Number(b.base_latitude)) && Number.isFinite(Number(b.base_longitude));
   const ownTeam = () => String(window.currentPlayerTeam || '').toUpperCase();
   const colorOf = (code) => (typeof teamColor === 'function' ? teamColor(code) : '#64748B');
 
@@ -185,29 +188,31 @@
       if (!seen.has(id)) { map.removeLayer(m); mateMarkers.delete(id); }
     }
 
-    // Base
+    // Base tim sendiri (koordinat dari server; hanya ada setelah pemain #1 menentukannya)
     const rows = [];
-    // Hanya base tim sendiri; base musuh tidak ditampilkan
-    [team].filter(Boolean).forEach((code) => {
-      const pos = BASE_COORDS[code];
-      if (!pos) return;
-      const info = bases.find((b) => String(b.team_code || '').toUpperCase() === code);
-      const own = code === team;
-      const destroyed = !!(info && (info.destroyed || (info.base_health != null && info.base_health <= 0)));
-      const hpTxt = info && info.base_health != null ? `${Math.max(0, info.base_health)}/${info.base_max_health || 300}` : '-';
+    const ob = ownBase();
+    if (ob) {
+      const code = team;
+      const hasPos = hasBasePos(ob);
+      const destroyed = !!(ob.destroyed || (ob.base_health != null && ob.base_health <= 0));
+      const hpTxt = ob.base_health != null ? `${Math.max(0, ob.base_health)}/${ob.base_max_health || 300}` : '-';
       const bc = colorOf(code);
-      const popup = `<strong style="color:${bc}">BASE ${esc(code)}${own ? ' (BASE KAMU)' : ''}</strong><br>HP: ${destroyed ? 'HANCUR' : hpTxt}`;
-      let m = baseMarkers.get(code);
-      if (!m) {
-        m = L.marker(pos, { icon: baseIcon(code, bc, own, destroyed), zIndexOffset: 500 }).addTo(map).bindPopup(popup);
-        baseMarkers.set(code, m);
+      if (hasPos) {
+        const pos = [Number(ob.base_latitude), Number(ob.base_longitude)];
+        const popup = `<strong style="color:${bc}">BASE ${esc(code)} (BASE KAMU)</strong><br>HP: ${destroyed ? 'HANCUR' : hpTxt}`;
+        if (!baseMarker) {
+          baseMarker = L.marker(pos, { icon: baseIcon(code, bc, true, destroyed), zIndexOffset: 500 }).addTo(map).bindPopup(popup);
+        } else {
+          baseMarker.setLatLng(pos).setIcon(baseIcon(code, bc, true, destroyed));
+          baseMarker.setPopupContent(popup);
+        }
+        bounds.push(pos);
+        rows.push({ code, unset: false, destroyed, hpTxt, dist: me ? haversine(me, pos) : null, color: bc });
       } else {
-        m.setIcon(baseIcon(code, bc, own, destroyed));
-        m.setPopupContent(popup);
+        if (baseMarker) { map.removeLayer(baseMarker); baseMarker = null; }
+        rows.push({ code, unset: true, color: bc });
       }
-      bounds.push(pos);
-      rows.push({ code, own, destroyed, hpTxt, dist: me ? haversine(me, pos) : null, color: bc });
-    });
+    }
 
     renderInfoBar(rows, seen.size);
 
@@ -222,10 +227,10 @@
   function renderInfoBar(rows, mateCount) {
     const bar = el('mapInfoBar');
     if (!bar) return;
-    rows.sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0));
-    bar.innerHTML = rows.map((r) =>
-      `<div class="pmap-chip" style="--c:${r.color}"><b>${r.own ? 'BASE KAMU' : 'BASE ' + esc(r.code)}</b>` +
-      `<span>${r.destroyed ? 'HANCUR' : 'HP ' + esc(r.hpTxt)}${r.dist != null ? ' · ' + fmtDist(r.dist) : ''}</span></div>`
+    bar.innerHTML = rows.map((r) => r.unset
+      ? `<div class="pmap-chip" style="--c:${r.color}"><b>BASE KAMU</b><span>BELUM DITENTUKAN</span></div>`
+      : `<div class="pmap-chip" style="--c:${r.color}"><b>BASE KAMU</b>` +
+        `<span>${r.destroyed ? 'HANCUR' : 'HP ' + esc(r.hpTxt)}${r.dist != null ? ' · ' + fmtDist(r.dist) : ''}</span></div>`
     ).join('') + `<div class="pmap-chip"><b>REKAN</b><span>${mateCount} terlacak</span></div>`;
   }
 
@@ -241,7 +246,7 @@
     const me = selfLatLng();
     if (me) pts.push(me);
     mateMarkers.forEach((m) => pts.push([m.getLatLng().lat, m.getLatLng().lng]));
-    baseMarkers.forEach((m) => pts.push([m.getLatLng().lat, m.getLatLng().lng]));
+    if (baseMarker) pts.push([baseMarker.getLatLng().lat, baseMarker.getLatLng().lng]);
     return pts;
   }
 
@@ -274,8 +279,75 @@
     el('playerMapModal')?.classList.add('hidden');
   }
 
+  // ---------- SET BASE (hanya pemain #1 tiap tim, sekali per match) ----------
+  let settingBase = false;
+  let toastTimer = null;
+
+  function toast(text, isErr) {
+    let t = el('pmapToast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'pmapToast';
+      t.className = 'pmap-toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = text;
+    t.classList.toggle('err', !!isErr);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 4500);
+    setStatus(text, !!isErr);
+  }
+
+  function canSetBase() {
+    if (typeof gameplayOpened === 'undefined' || !gameplayOpened) return false;
+    if (typeof match === 'undefined' || !match || typeof player === 'undefined' || !player) return false;
+    const players = (typeof latestMatchPlayers !== 'undefined' && latestMatchPlayers) || [];
+    const meRow = players.find((p) => p.player_id === player.id);
+    if (!meRow || Number(meRow.player_number) !== 1 || meRow.is_eliminated) return false;
+    const ob = ownBase();
+    return !!ob && !hasBasePos(ob);   // base tim ada, koordinat belum ditentukan
+  }
+
+  function syncSetBaseButtons() {
+    const show = canSetBase();
+    document.querySelectorAll('[data-setbase]').forEach((b) => {
+      b.classList.toggle('hidden', !show);
+      b.disabled = settingBase;
+    });
+  }
+
+  async function setBaseHere() {
+    if (settingBase || !canSetBase()) return;
+    const me = selfLatLng();
+    if (!me) { toast('GPS belum siap. Tunggu sinyal GPS lalu coba lagi.', true); return; }
+    const ok = window.confirm(
+      'Tetapkan POSISI KAMU SEKARANG sebagai lokasi base tim?\n\nIni hanya bisa dilakukan SEKALI dan tidak dapat diubah.'
+    );
+    if (!ok) return;
+    settingBase = true;
+    syncSetBaseButtons();
+    try {
+      await api(`/api/matches/${match.id}/base/location`, {
+        method: 'POST',
+        body: JSON.stringify({ player_id: player.id, latitude: me[0], longitude: me[1] })
+      });
+      const ob = ownBase();
+      if (ob) { ob.base_latitude = me[0]; ob.base_longitude = me[1]; }
+      toast('Lokasi base tim berhasil ditentukan.', false);
+      render();
+    } catch (e) {
+      toast(e?.message || 'Gagal menentukan lokasi base', true);
+    } finally {
+      settingBase = false;
+      syncSetBaseButtons();
+    }
+  }
+
   // ---------- EVENTS ----------
   el('openMapBtn')?.addEventListener('click', openMap);
+  document.querySelectorAll('[data-setbase]').forEach((b) => b.addEventListener('click', setBaseHere));
+  setInterval(syncSetBaseButtons, 1500);   // tanpa request: hanya membaca state hasil polling /health
   el('closeMapBtn')?.addEventListener('click', closeMap);
   el('mapFollowBtn')?.addEventListener('click', () => {
     const me = selfLatLng();
@@ -287,5 +359,5 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) closeMap(); });
   window.addEventListener('resize', () => map && open && map.invalidateSize());
 
-  window.PlayerMap = { open: openMap, close: closeMap };
+  window.PlayerMap = { open: openMap, close: closeMap, setBase: setBaseHere };
 })();

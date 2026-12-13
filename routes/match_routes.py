@@ -13,6 +13,7 @@ from app.Models.match import (
     PlayerMovementRequest,
     BaseAttackRequest,
     PlayerMovementRequest,
+    SetBaseLocationRequest,
     ToggleRequireGunRequest,
     PoseHealSessionRequest,
 )
@@ -101,6 +102,10 @@ def toggle_require_gun(match_id: str, data: ToggleRequireGunRequest):
 @router.post("/{match_id}/movement")
 def record_movement(match_id: str, data: PlayerMovementRequest):
     return gameplay_controller.record_player_movement(match_id, data)
+
+@router.post("/{match_id}/base/location")
+def set_base_location(match_id: str, data: SetBaseLocationRequest):
+    return gameplay_controller.set_base_location(match_id, data)
 
 # QR Tactical Objectives
 @router.post("/{match_id}/base/attack")

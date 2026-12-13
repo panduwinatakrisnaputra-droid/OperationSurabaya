@@ -5,7 +5,7 @@ import math
 import random
 import uuid
 from fastapi import HTTPException
-from app.Models.match import PlayerMovementRequest
+from app.Models.match import PlayerMovementRequest, SetBaseLocationRequest
 from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
 from config.database import supabase
@@ -496,9 +496,15 @@ def get_match_health(match_id: str):
         # 5. HP base tiap tim (fitur Base HP). Bila migrasi belum dijalankan, daftar dikosongkan.
         bases = []
         try:
-            base_rows = (supabase.table("match_teams")
-                .select("team_id, base_health, teams(team_code)")
-                .eq("match_id", match_id).execute().data or [])
+            try:
+                # Koordinat base (base_location_migration.sql). Bila migrasi belum dijalankan, fallback tanpa koordinat.
+                base_rows = (supabase.table("match_teams")
+                    .select("team_id, base_health, base_latitude, base_longitude, teams(team_code)")
+                    .eq("match_id", match_id).execute().data or [])
+            except Exception:
+                base_rows = (supabase.table("match_teams")
+                    .select("team_id, base_health, teams(team_code)")
+                    .eq("match_id", match_id).execute().data or [])
             for row in base_rows:
                 code = str((row.get("teams") or {}).get("team_code", "")).upper()
                 hp = row.get("base_health")
@@ -507,6 +513,8 @@ def get_match_health(match_id: str):
                     "base_health": hp,
                     "base_max_health": BASE_MAX_HEALTH,
                     "destroyed": hp is not None and hp <= 0,
+                    "base_latitude": row.get("base_latitude"),
+                    "base_longitude": row.get("base_longitude"),
                 })
         except Exception as error:
             print("BASE HEALTH LIST ERROR:", repr(error))
@@ -2503,3 +2511,65 @@ def record_player_movement(match_id: str, data: PlayerMovementRequest):
     except Exception as error:
         print("MOVEMENT ERROR:", repr(error))
         raise HTTPException(status_code=500, detail="Gagal mencatat lokasi pemain")
+
+
+def set_base_location(match_id: str, data: SetBaseLocationRequest):
+    """Pemain nomor 1 tiap tim menandai koordinat base timnya. Hanya bisa SEKALI per tim per match."""
+    try:
+        match_res = (supabase.table("matches").select("id, status")
+            .eq("id", match_id).limit(1).execute())
+        if not match_res.data:
+            raise HTTPException(status_code=404, detail="Pertandingan tidak ditemukan")
+        if match_res.data[0].get("status") != "active":
+            raise HTTPException(status_code=400, detail="Pertandingan belum aktif")
+
+        member_rows = (supabase.table("match_players")
+            .select("team_id, in_game_number")
+            .eq("match_id", match_id).eq("player_id", data.player_id)
+            .limit(1).execute().data or [])
+        if not member_rows:
+            raise HTTPException(status_code=404, detail="Pemain tidak terdaftar di pertandingan ini")
+        member = member_rows[0]
+        if member.get("in_game_number") != 1:
+            raise HTTPException(status_code=403, detail="Hanya pemain nomor 1 yang dapat menentukan lokasi base")
+
+        team_id = member["team_id"]
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        # Update atomik: hanya berhasil bila koordinat base tim ini masih kosong (cegah set ganda / race).
+        try:
+            updated = (supabase.table("match_teams")
+                .update({
+                    "base_latitude": data.latitude,
+                    "base_longitude": data.longitude,
+                    "base_location_set_by": data.player_id,
+                    "base_location_set_at": now_iso,
+                })
+                .eq("match_id", match_id).eq("team_id", team_id)
+                .is_("base_latitude", "null")
+                .execute().data or [])
+        except Exception as error:
+            print("SET BASE LOCATION DB ERROR:", repr(error))
+            raise HTTPException(status_code=500, detail="Kolom koordinat base belum ada. Jalankan base_location_migration.sql di Supabase SQL Editor.")
+
+        if not updated:
+            raise HTTPException(status_code=409, detail="Lokasi base tim ini sudah ditentukan dan tidak dapat diubah")
+
+        try:
+            supabase.table("game_events").insert({
+                "match_id": match_id,
+                "actor_player_id": data.player_id,
+                "event_type": "base_location_set",
+                "description": f"menentukan lokasi base tim ({data.latitude:.5f}, {data.longitude:.5f})",
+                "event_data": {"team_id": team_id, "latitude": data.latitude, "longitude": data.longitude},
+            }).execute()
+        except Exception as error:
+            print("BASE LOCATION EVENT LOG SKIPPED:", repr(error))
+
+        return {"success": True, "latitude": data.latitude, "longitude": data.longitude,
+                "message": "Lokasi base tim berhasil disimpan"}
+    except HTTPException:
+        raise
+    except Exception as error:
+        print("SET BASE LOCATION ERROR:", repr(error))
+        raise HTTPException(status_code=500, detail="Gagal menyimpan lokasi base")
