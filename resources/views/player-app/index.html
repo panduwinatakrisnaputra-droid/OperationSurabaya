@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
   <link rel="stylesheet" href="pose-heal/poseHeal.css?v=4">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="player-map.css?v=8">
@@ -121,9 +121,15 @@
               </p>
             </div>
 
-            <button class="btn primary" id="faceLoginBtn">
-              SCAN WAJAH &amp; MASUK <b>↗</b>
-            </button>
+            <div class="login-action">
+              <button class="btn primary" id="faceLoginBtn">
+                SCAN WAJAH &amp; MASUK <b>↗</b>
+              </button>
+
+              <button type="button" class="info-btn" id="standGuideBtn"
+                      aria-label="Panduan membuat dudukan HP dari kardus"
+                      aria-haspopup="dialog" title="Panduan dudukan HP">!</button>
+            </div>
 
             <p class="hint" id="loginHint">
               Arahkan wajah lurus ke kamera sampai kotak wajah berwarna hijau.
@@ -1435,5 +1441,40 @@
       showPrompt();
     })();
   </script>
+
+  <!-- PANDUAN DUDUKAN HP (dibuka dari tombol "!" di samping tombol login) -->
+  <div class="guide-modal hidden" id="standGuideModal" role="dialog" aria-modal="true" aria-labelledby="standGuideTitle">
+    <div class="guide-card">
+      <div class="guide-head">
+        <div>
+          <p class="eyebrow">PANDUAN</p>
+          <h3 id="standGuideTitle">Dudukan HP dari kardus</h3>
+        </div>
+        <button type="button" class="guide-close" id="standGuideClose" aria-label="Tutup">✕</button>
+      </div>
+
+      <div class="guide-body">
+        <p class="guide-lead">
+          Face login dan fitur kamera lainnya butuh HP yang berdiri stabil dan tidak perlu dipegang.
+          Buat dudukan sederhana dari kardus dengan 6 langkah berikut.
+        </p>
+
+        <img src="assets/panduan-dudukan-hp.jpg" alt="Langkah membuat dudukan HP dari kardus, 6 langkah bergambar" loading="lazy">
+
+        <ol class="guide-steps">
+          <li><b>Potong &amp; lipat pola.</b> Gambar pola di kardus (lebar tiap sisi 10 cm, tinggi 6,5 cm), potong, lalu lipat sesuai garis putus-putus.</li>
+          <li><b>Rekatkan jadi balok siku.</b> Beri lem pada bagian yang bertanda LEM sampai membentuk balok berbentuk L dengan takik di sisi atas.</li>
+          <li><b>Siapkan penahan.</b> Potong kardus selebar 6 cm, bagi 3 bagian @2 cm, lalu lipat menjadi segitiga.</li>
+          <li><b>Rekatkan segitiga.</b> Lem ujungnya sehingga menjadi prisma segitiga kecil.</li>
+          <li><b>Pasang di takik.</b> Masukkan prisma segitiga ke takik pada balok L dari atas.</li>
+          <li><b>Letakkan HP.</b> Sandarkan HP pada penahan segitiga. Kamera menghadap ke arahmu.</li>
+        </ol>
+
+        <p class="guide-tip">Tips: pakai kardus tebal (misalnya kardus dus mi instan) dan lem kuat agar dudukan tidak goyah.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="phone-guide.js?v=1"></script>
 </body>
 </html>
