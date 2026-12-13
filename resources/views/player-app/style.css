@@ -2342,3 +2342,9 @@ body.player-down #gameplayCamera {
 .guide-steps li{margin-bottom:6px}
 .guide-steps b{color:var(--lime)}
 .guide-tip{font:11px 'DM Mono',monospace;color:var(--muted);line-height:1.6;margin:14px 0 0;border-left:2px solid var(--lime);padding-left:12px}
+
+/* ===== Logo gambar di topbar ===== */
+.brand-stack{display:flex;flex-direction:column;gap:5px;min-width:0}
+.brand-logo{display:block;height:38px;width:auto;max-width:100%}
+.brand-has-logo small{margin-top:0}
+@media (max-width:700px){.brand-logo{height:24px}}

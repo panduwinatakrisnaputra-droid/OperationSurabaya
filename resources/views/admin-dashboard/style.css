@@ -1005,3 +1005,14 @@ footer {
 @keyframes ghost-watch-float { 50% { transform: translateY(-3px); } }
 @keyframes ghost-watch-new { 0% { box-shadow: 0 0 0 0 rgba(85, 205, 255, .8); } 100% { box-shadow: 0 0 0 10px rgba(85, 205, 255, 0); } }
 @media (prefers-reduced-motion: reduce) { .ghost-watch-icon, .ghost-watch-item.is-new { animation: none; } }
+
+/* ===== Logo gambar di sidebar ===== */
+.brand-has-logo { align-items: flex-start; }
+.brand-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.brand-logo { display: block; width: 100%; max-width: 190px; height: auto; }
+.brand-has-logo small { margin-top: 0; }
+.brand-logo-mark { display: none; width: 34px; height: 34px; object-fit: contain; }
+@media (max-width: 700px) {
+    .brand-has-logo { justify-content: center; }
+    .brand-logo-mark { display: block; }
+}
