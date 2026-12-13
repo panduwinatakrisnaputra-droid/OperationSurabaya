@@ -131,7 +131,7 @@
   --mini-size:132px;
   position:absolute;z-index:26;
   top:max(8px,env(safe-area-inset-top));
-  left:calc(max(8px,env(safe-area-inset-left)) + min(168px,40vw) + 8px);
+  left:max(8px,env(safe-area-inset-left));
   width:var(--mini-size);height:var(--mini-size);
   border:2px solid rgba(199,243,107,.75);border-radius:8px;overflow:hidden;
   background:#0a1017;box-shadow:0 3px 14px rgba(0,0,0,.5)
@@ -157,8 +157,4 @@
 
 @media (max-height:420px){
   .pmini{--mini-size:108px}
-}
-/* layar sempit / portrait: turun di bawah panel HP */
-@media (max-width:700px) and (orientation:portrait){
-  .pmini{--mini-size:112px;top:calc(max(8px,env(safe-area-inset-top)) + 96px);left:max(8px,env(safe-area-inset-left))}
 }

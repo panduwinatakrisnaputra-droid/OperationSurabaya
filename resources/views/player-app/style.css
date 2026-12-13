@@ -2296,3 +2296,28 @@ body.player-down #gameplayCamera {
 .treasure-notice-box strong { display: block; font: 800 22px 'Barlow Condensed', sans-serif; letter-spacing: 1px; color: #ff8a90; }
 .treasure-notice-box p { margin: 10px 0 16px; font-size: 14px; line-height: 1.6; }
 .treasure-notice-box button { width: 100%; padding: 12px; border: 0; border-radius: 6px; background: #ff5d65; color: #1b0507; font: 700 12px 'DM Mono', monospace; letter-spacing: 1px; cursor: pointer; }
+
+/* ==========================================================
+   LAYOUT HUD v2
+   - Minimap: pojok kiri atas (lihat player-map.css)
+   - HP + HP base + senjata: tengah bawah
+   - Bar zoom: dipersempit (tanpa keterangan nilai/mode) agar tidak
+     menabrak panel HP di tengah
+   ========================================================== */
+#gameplayPanel .gameplay-left-panel {
+  top: auto;
+  left: 50%;
+  right: auto;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: clamp(150px, calc(40vw - 24px), 220px);
+  z-index: 22;
+}
+#gameplayPanel .game-zoom { width: min(210px, 30vw); }
+#gameplayPanel .game-zoom .qr-zoom-range { min-width: 40px; }
+@media (max-width: 760px) {
+  #gameplayPanel .game-zoom .qr-zoom-label { display: none; }
+}
+@media (orientation: portrait) {
+  #gameplayPanel .gameplay-left-panel { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 56px); }
+}
