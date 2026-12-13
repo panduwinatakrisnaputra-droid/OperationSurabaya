@@ -1002,11 +1002,12 @@ async function syncBaseLocations() {
 
 let qrStationsBusy = false;
 let qrStationsMatchId = null;
+const qrStationMarkers = new Map();   // station_id -> L.Marker (dipertahankan agar kedipan tidak ter-reset)
 
 function qrStationIcon(stale) {
     return L.divIcon({
         className: '',
-        html: `<div style="width:26px;height:26px;display:grid;place-items:center;background:#0a1017;border:2px solid #ffb020;border-radius:4px;color:#ffb020;font:800 13px monospace;box-shadow:0 0 10px #ffb020;opacity:${stale ? 0.45 : 1}">⬆</div>`,
+        html: `<div class="qr-station-marker${stale ? ' stale' : ''}">⬆</div>`,
         iconSize: [26, 26],
         iconAnchor: [13, 13]
     });
@@ -1016,11 +1017,16 @@ function escapeQrHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function clearQrStations() {
+    if (qrStationsLayer) qrStationsLayer.clearLayers();
+    qrStationMarkers.clear();
+}
+
 /** Sinkron cepat (3 dtk) posisi stasiun QR upgrade senjata ke peta taktis. */
 async function syncQrStations() {
     if (qrStationsBusy || !tacticalMap || !qrStationsLayer) return;
     if (!selectedMatchId || activeViewMode === 'summary') {
-        qrStationsLayer.clearLayers();
+        clearQrStations();
         return;
     }
     const matchId = selectedMatchId;
@@ -1030,9 +1036,9 @@ async function syncQrStations() {
         if (matchId !== selectedMatchId) return;
         if (qrStationsMatchId !== matchId) {
             qrStationsMatchId = matchId;
-            qrStationsLayer.clearLayers();
+            clearQrStations();
         }
-        qrStationsLayer.clearLayers();
+        const seen = new Set();
         const now = Date.now();
         (res.stations || []).forEach(st => {
             const lat = Number(st.latitude), lng = Number(st.longitude);
@@ -1040,14 +1046,29 @@ async function syncQrStations() {
             const age = now - new Date(st.updated_at).getTime();
             if (Number.isFinite(age) && age > 120000) return;
             const ageSec = Number.isFinite(age) ? Math.max(0, Math.round(age / 1000)) : 0;
-            L.marker([lat, lng], { icon: qrStationIcon(age > 30000) })
-                .addTo(qrStationsLayer)
-                .bindPopup(
-                    `<strong style="color:#ffb020;">${escapeQrHtml(st.station_name || 'QR UPGRADE')}</strong><br>` +
-                    `<span>QR UPGRADE SENJATA</span><br>` +
-                    `<small style="color:#8b949e;">±${Math.round(st.accuracy || 0)} m · ${ageSec} dtk lalu<br>${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`
-                );
+            const stale = Number.isFinite(age) && age > 30000;
+            const id = String(st.station_id);
+            const popup =
+                `<strong style="color:#ffb020;">${escapeQrHtml(st.station_name || 'QR UPGRADE')}</strong><br>` +
+                `<span>QR UPGRADE SENJATA</span><br>` +
+                `<small style="color:#8b949e;">±${Math.round(st.accuracy || 0)} m · ${ageSec} dtk lalu<br>${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`;
+            seen.add(id);
+            let m = qrStationMarkers.get(id);
+            if (!m) {
+                m = L.marker([lat, lng], { icon: qrStationIcon(stale), zIndexOffset: 300 })
+                    .addTo(qrStationsLayer)
+                    .bindPopup(popup);
+                m._stale = stale;
+                qrStationMarkers.set(id, m);
+            } else {
+                m.setLatLng([lat, lng]);
+                if (m._stale !== stale) { m.setIcon(qrStationIcon(stale)); m._stale = stale; }
+                m.setPopupContent(popup);
+            }
         });
+        for (const [id, m] of qrStationMarkers) {
+            if (!seen.has(id)) { qrStationsLayer.removeLayer(m); qrStationMarkers.delete(id); }
+        }
     } catch (e) {
         /* diam: jangan ganggu dashboard bila endpoint belum tersedia */
     } finally {

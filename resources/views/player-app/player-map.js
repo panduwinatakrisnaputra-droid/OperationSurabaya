@@ -290,9 +290,12 @@
         m = L.marker(pos, { icon: stationIcon(stale), zIndexOffset: 300 }).addTo(map)
           .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -12], className: 'pmap-label' })
           .bindPopup(popup);
+        m._stale = stale;
         stationMarkers.set(id, m);
       } else {
-        m.setLatLng(pos).setIcon(stationIcon(stale));
+        m.setLatLng(pos);
+        // Ganti ikon hanya saat status berubah, agar animasi kedip tidak ter-reset tiap render.
+        if (m._stale !== stale) { m.setIcon(stationIcon(stale)); m._stale = stale; }
         m.setTooltipContent(label);
         m.setPopupContent(popup);
       }

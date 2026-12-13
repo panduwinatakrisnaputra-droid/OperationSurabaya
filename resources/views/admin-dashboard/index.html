@@ -381,6 +381,20 @@
         .player-map-label::before {
             display: none !important;
         }
+        /* Marker QR upgrade senjata: berkedip putih */
+        .qr-station-marker {
+            width: 26px; height: 26px; display: grid; place-items: center;
+            border: 2px solid #fff; border-radius: 4px;
+            font: 800 13px monospace; line-height: 1;
+            animation: qr-station-blink 1s steps(1, end) infinite;
+        }
+        .qr-station-marker.stale { opacity: 0.45; }
+        @keyframes qr-station-blink {
+            0%, 100% { background: #fff; color: #0a1017; box-shadow: 0 0 16px 4px #fff; }
+            50% { background: #0a1017; color: #fff; box-shadow: 0 0 4px #fff; }
+        }
+        @media (prefers-reduced-motion: reduce) { .qr-station-marker { animation-duration: 2s; } }
+
         .base-square-marker {
             width: 18px;
             height: 18px;
@@ -1304,7 +1318,7 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-    <script src="app.js?v=16"></script>
+    <script src="app.js?v=17"></script>
     <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script src="comms-host.js?v=11"></script>
 </body>

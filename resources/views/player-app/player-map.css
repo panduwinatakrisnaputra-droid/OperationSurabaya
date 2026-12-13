@@ -66,6 +66,13 @@
 }
 .pmap-station{line-height:1}
 .pmap-station.stale{opacity:.45}
+/* Berkedip putih: kotak berpendar putih lalu redup, bergantian */
+.pmap-station{animation:pmap-station-blink 1s steps(1,end) infinite}
+@keyframes pmap-station-blink{
+  0%,100%{background:#fff;border-color:#fff;color:#0a1017;box-shadow:0 0 16px 4px #fff}
+  50%{background:#0a1017;border-color:#fff;color:#fff;box-shadow:0 0 4px #fff}
+}
+@media (prefers-reduced-motion:reduce){.pmap-station{animation-duration:2s}}
 .pmap-base.own{background:var(--c);color:#0a1017}
 .pmap-base.down{opacity:.4;filter:grayscale(1)}
 .pmap-label.leaflet-tooltip{

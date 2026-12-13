@@ -41,6 +41,7 @@
   let active = false;
   let watchId = null;
   let tickTimer = null;
+  let hintTimer = null;      // petunjuk bila GPS tak kunjung dapat sinyal
   let wakeLock = null;
   let lastFix = null;        // { lat, lng, acc, at }
   let lastSentFixAt = 0;
@@ -132,7 +133,25 @@
   }
 
   // ---------- GPS ----------
+  function clearHint() { clearTimeout(hintTimer); hintTimer = null; }
+
+  // Browser bawaan aplikasi (WhatsApp/Instagram/Facebook/Line/TikTok dll.) sering tidak menampilkan
+  // permintaan izin lokasi sama sekali, sehingga halaman macet di "mencari sinyal".
+  function inAppBrowser() {
+    return /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|TikTok|musical_ly|Snapchat|Twitter|GSA\/|; wv\)|WhatsApp/i
+      .test(navigator.userAgent || '');
+  }
+
+  function showNoFixHint() {
+    if (!active || lastFix) return;
+    const tips = inAppBrowser()
+      ? 'Kamu membuka halaman ini di browser dalam aplikasi (WhatsApp/Instagram/dll.). Buka lewat Chrome atau Safari: ketuk menu ⋮ lalu "Buka di browser".'
+      : 'Belum dapat lokasi. Cek: (1) Lokasi/GPS HP menyala, (2) izin lokasi untuk browser = Diizinkan (di iPhone: Pengaturan > Privasi > Layanan Lokasi > Safari/Chrome), (3) pindah ke tempat terbuka, (4) izinkan jika muncul pop-up izin.';
+    setMsg(tips, 'warn');
+  }
+
   function onFix(pos) {
+    clearHint();
     const c = pos.coords;
     lastFix = { lat: c.latitude, lng: c.longitude, acc: Number.isFinite(c.accuracy) ? c.accuracy : null, at: Date.now() };
     renderFix();
@@ -190,9 +209,27 @@
     setPill('wait', 'MENCARI GPS');
     setMsg('Meminta izin lokasi & mencari sinyal GPS...', 'warn');
 
+    // Fix cepat (akurasi rendah: Wi-Fi/sinyal seluler) supaya tidak menunggu GPS satelit yang lambat,
+    // lalu watchPosition akurasi tinggi menggantikannya begitu satelit terkunci.
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { if (active && !lastFix) onFix(pos); },
+      () => { /* diabaikan: watchPosition yang melaporkan error */ },
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+    );
     watchId = navigator.geolocation.watchPosition(onFix, onGeoError, {
-      enableHighAccuracy: true, maximumAge: 2000, timeout: 20000
+      enableHighAccuracy: true, maximumAge: 2000, timeout: 30000
     });
+    clearHint();
+    hintTimer = setTimeout(showNoFixHint, 12000);
+    // Jika izin sudah diblokir sebelumnya, tidak akan ada pop-up: beri tahu langsung.
+    try {
+      navigator.permissions && navigator.permissions.query({ name: 'geolocation' }).then((r) => {
+        if (r.state === 'denied' && active && !lastFix) {
+          setMsg('Izin lokasi untuk situs ini diblokir. Ketuk ikon gembok/pengaturan situs di address bar, ubah Lokasi menjadi Izinkan, lalu muat ulang halaman.', 'err');
+          setPill('err', 'IZIN DITOLAK');
+        }
+      }).catch(() => {});
+    } catch (_) {}
     tickTimer = setInterval(tick, 1000);
     takeWakeLock();
   }
@@ -202,6 +239,7 @@
     active = false;
     if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
     clearInterval(tickTimer); tickTimer = null;
+    clearHint();
     dropWakeLock();
     lockForm(false);
     setPill('off', 'OFF');
