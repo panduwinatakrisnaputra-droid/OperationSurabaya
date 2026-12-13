@@ -449,15 +449,12 @@ async function attachGameplayZoom() {
       '<span class="qr-zoom-label">ZOOM</span>' +
       '<button type="button" class="qr-zoom-btn" data-arah="-1" aria-label="Perkecil zoom">−</button>' +
       `<input type="range" class="qr-zoom-range" min="${min}" max="${max}" step="${step}" aria-label="Level zoom kamera tembak">` +
-      '<button type="button" class="qr-zoom-btn" data-arah="1" aria-label="Perbesar zoom">+</button>' +
-      '<b class="qr-zoom-val"></b>' +
-      `<small class="game-zoom-mode" title="${mode === 'hardware' ? 'Zoom asli kamera HP/perangkat' : 'Zoom digital dari website (kamera tidak punya zoom)'}">${mode === 'hardware' ? 'KAMERA' : 'DIGITAL'}</small>`;
+      '<button type="button" class="qr-zoom-btn" data-arah="1" aria-label="Perbesar zoom">+</button>';
     host.appendChild(panel);
 
     const rangeEl = panel.querySelector('.qr-zoom-range');
-    const label = panel.querySelector('.qr-zoom-val');
     const clamp = v => Math.min(max, Math.max(min, Number(v) || min));
-    const show = v => { rangeEl.value = v; label.textContent = `${Number(v).toFixed(1)}×`; };
+    const show = v => { rangeEl.value = v; };
 
     let busy = false, pending = null;
     async function setZoom(v) {

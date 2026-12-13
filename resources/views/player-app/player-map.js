@@ -1,5 +1,6 @@
 // ==========================================
 // OPERATION: SURABAYA — PLAYER MAP (Leaflet)
+// MINIMAP selalu tampil di HUD selama gameplay (ketuk untuk memperbesar jadi peta layar penuh).
 // Menampilkan: posisi saya (GPS live), rekan satu tim, dan base tim sendiri.
 // Posisi & base MUSUH sengaja TIDAK ditampilkan agar permainan tetap adil.
 // Lokasi base ditentukan SEKALI oleh pemain nomor 1 tiap tim (tombol SET BASE),
@@ -14,6 +15,7 @@
   const POLL_MS = 3000;
   const STALE_MS = 30000;   // > 30 dtk: marker rekan dipudarkan
   const LOST_MS = 120000;   // > 2 menit: marker rekan disembunyikan
+  const MINI_ZOOM = 18;     // zoom minimap (~80 m lebar pandang)
 
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,7 +24,10 @@
   let tileLayer = null;
   let pollTimer = null;
   let renderTimer = null;
-  let open = false;
+  let open = false;        // true = peta diperbesar (layar penuh)
+  let running = false;     // true = minimap aktif selama gameplay
+  let mode = 'mini';       // 'mini' | 'full'
+  let zoomCtl = null;
   let follow = true;
   let didInitialFit = false;
   let busy = false;
@@ -38,6 +43,7 @@
   };
   const hasBasePos = (b) => b && b.base_latitude != null && b.base_longitude != null &&
     Number.isFinite(Number(b.base_latitude)) && Number.isFinite(Number(b.base_longitude));
+  const gameplayOn = () => typeof gameplayOpened !== 'undefined' && !!gameplayOpened;
   const ownTeam = () => String(window.currentPlayerTeam || '').toUpperCase();
   const colorOf = (code) => (typeof teamColor === 'function' ? teamColor(code) : '#64748B');
 
@@ -63,21 +69,34 @@
       setStatus('Leaflet gagal dimuat. Periksa koneksi internet.', true);
       return false;
     }
-    map = L.map('playerTacticalMap', { center: FALLBACK_CENTER, zoom: 17, zoomControl: false, attributionControl: true });
+    // Mulai dalam mode mini: semua interaksi dimatikan (ketukan membuka peta penuh)
+    map = L.map('playerTacticalMap', {
+      center: FALLBACK_CENTER, zoom: MINI_ZOOM, zoomControl: false, attributionControl: true,
+      dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false
+    });
+    map.attributionControl.setPrefix(false);
     tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap'
     }).addTo(map);
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-    // Jika pemain menggeser peta manual, hentikan mode ikuti
+    // Jika pemain menggeser peta manual (mode penuh), hentikan mode ikuti
     map.on('dragstart', () => setFollow(false));
     return true;
   }
 
+  function setInteractive(on) {
+    if (!map) return;
+    ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom', 'boxZoom', 'keyboard'].forEach((k) => {
+      if (map[k]) (on ? map[k].enable() : map[k].disable());
+    });
+    if (on && !zoomCtl) zoomCtl = L.control.zoom({ position: 'bottomright' }).addTo(map);
+    if (!on && zoomCtl) { map.removeControl(zoomCtl); zoomCtl = null; }
+  }
+
   function setStatus(text, isErr) {
     const s = el('mapStatus');
-    if (!s) return;
-    s.textContent = text;
-    s.classList.toggle('err', !!isErr);
+    if (s) { s.textContent = text; s.classList.toggle('err', !!isErr); }
+    const t = el('miniMapTag');
+    if (t) { t.textContent = isErr ? 'NO GPS' : 'MAP'; t.classList.toggle('err', !!isErr); }
   }
 
   function setFollow(on) {
@@ -133,7 +152,7 @@
 
   // ---------- RENDER ----------
   function render() {
-    if (!open || !map) return;
+    if (!running || !map) return;
     const team = ownTeam();
     const color = colorOf(team);
     const me = selfLatLng();
@@ -216,7 +235,11 @@
 
     renderInfoBar(rows, seen.size);
 
-    if (follow && me) {
+    if (mode === 'mini') {
+      // Minimap: selalu menempel di posisi pemain
+      if (me) map.setView(me, MINI_ZOOM, { animate: false });
+      else if (!didInitialFit && bounds.length) { didInitialFit = true; fitAll(bounds); }
+    } else if (follow && me) {
       map.panTo(me, { animate: true, duration: 0.5 });
     } else if (!didInitialFit && bounds.length) {
       didInitialFit = true;
@@ -237,8 +260,8 @@
   function fitAll(pts) {
     const list = pts || [];
     if (!list.length) return;
-    if (list.length === 1) map.setView(list[0], 18);
-    else map.fitBounds(L.latLngBounds(list), { padding: [50, 50], maxZoom: 19 });
+    if (list.length === 1) map.setView(list[0], MINI_ZOOM);
+    else map.fitBounds(L.latLngBounds(list), { padding: mode === 'mini' ? [14, 14] : [50, 50], maxZoom: 19 });
   }
 
   function currentPoints() {
@@ -250,33 +273,78 @@
     return pts;
   }
 
-  // ---------- OPEN / CLOSE ----------
-  async function openMap() {
-    if (typeof gameplayOpened === 'undefined' || !gameplayOpened) return;
-    const modal = el('playerMapModal');
-    if (!modal) return;
-    modal.classList.remove('hidden');
-    open = true;
-    if (!ensureMap()) return;
-    setTimeout(() => map.invalidateSize(), 80);
-    setFollow(!!selfLatLng());
+  // ---------- MINIMAP (selalu aktif selama gameplay) ----------
+  function resetMarkers() {
+    mateGps.clear();
+    for (const m of mateMarkers.values()) map?.removeLayer(m);
+    mateMarkers.clear();
+    if (baseMarker) { map?.removeLayer(baseMarker); baseMarker = null; }
+    if (selfMarker) { map?.removeLayer(selfMarker); selfMarker = null; }
+    if (selfAccuracyCircle) { map?.removeLayer(selfAccuracyCircle); selfAccuracyCircle = null; }
+  }
+
+  function startMini() {
+    if (running) return;
+    const wrap = el('playerMiniMap');
+    if (!wrap) return;
+    wrap.classList.remove('hidden');
+    if (!ensureMap()) { wrap.classList.add('hidden'); return; }
+    running = true;
+    mode = 'mini';
     didInitialFit = false;
-    await fetchMateGps();
+    setInteractive(false);
+    setTimeout(() => map && map.invalidateSize(), 80);
+    fetchMateGps().then(render);
     render();
-    pollTimer = setInterval(async () => {
-      if (typeof gameplayOpened === 'undefined' || !gameplayOpened) { closeMap(); return; }
-      await fetchMateGps();
-      render();
-    }, POLL_MS);
+    pollTimer = setInterval(async () => { await fetchMateGps(); render(); }, POLL_MS);
     // render ringan tiap detik agar titik GPS sendiri terasa live tanpa menambah request
     renderTimer = setInterval(render, 1000);
   }
 
-  function closeMap() {
-    open = false;
+  function stopMini() {
+    if (open) closeMap();
+    running = false;
     clearInterval(pollTimer); pollTimer = null;
     clearInterval(renderTimer); renderTimer = null;
+    resetMarkers();
+    el('playerMiniMap')?.classList.add('hidden');
+  }
+
+  function syncMini() {
+    const on = gameplayOn();
+    if (on && !running) startMini();
+    else if (!on && running) stopMini();
+  }
+
+  // ---------- OPEN / CLOSE (peta diperbesar) ----------
+  function openMap() {
+    if (!gameplayOn()) return;
+    const modal = el('playerMapModal'), mapEl = el('playerTacticalMap'), host = el('playerMapHost');
+    if (!modal || !mapEl || !host) return;
+    if (!running) startMini();
+    if (!map) return;
+    open = true;
+    mode = 'full';
+    modal.classList.remove('hidden');
+    host.appendChild(mapEl);               // pindahkan peta yang sama ke layar penuh
+    setInteractive(true);
+    setFollow(!!selfLatLng());
+    didInitialFit = false;
+    map.invalidateSize();
+    setTimeout(() => map && map.invalidateSize(), 80);
+    render();
+  }
+
+  function closeMap() {
     el('playerMapModal')?.classList.add('hidden');
+    if (!open) return;
+    open = false;
+    mode = 'mini';
+    setInteractive(false);
+    const mapEl = el('playerTacticalMap'), mini = el('playerMiniMapHost');
+    if (mapEl && mini) mini.appendChild(mapEl);   // kembalikan ke minimap
+    didInitialFit = false;
+    if (map) { map.invalidateSize(); render(); }
   }
 
   // ---------- SET BASE (hanya pemain #1 tiap tim, sekali per match) ----------
@@ -369,7 +437,10 @@
 
   // ---------- EVENTS ----------
   el('openMapBtn')?.addEventListener('click', openMap);
+  el('miniMapExpand')?.addEventListener('click', openMap);
   document.querySelectorAll('[data-setbase]').forEach((b) => b.addEventListener('click', setBaseHere));
+  setInterval(syncMini, 1000);             // nyalakan/matikan minimap mengikuti status gameplay
+  syncMini();
   setInterval(syncSetBaseButtons, 1500);   // tanpa request: hanya membaca state hasil polling /health
   el('closeMapBtn')?.addEventListener('click', closeMap);
   el('mapFollowBtn')?.addEventListener('click', () => {
@@ -380,7 +451,7 @@
   });
   el('mapFitBtn')?.addEventListener('click', () => { setFollow(false); fitAll(currentPoints()); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) closeMap(); });
-  window.addEventListener('resize', () => map && open && map.invalidateSize());
+  window.addEventListener('resize', () => map && running && map.invalidateSize());
 
   window.PlayerMap = { open: openMap, close: closeMap, setBase: setBaseHere };
 })();

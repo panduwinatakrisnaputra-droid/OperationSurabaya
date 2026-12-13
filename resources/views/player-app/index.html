@@ -5,10 +5,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPERATION: SURABAYA — Player Portal</title>
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
   <link rel="stylesheet" href="pose-heal/poseHeal.css?v=4">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="player-map.css?v=3">
+  <link rel="stylesheet" href="player-map.css?v=6">
 </head>
 
 <body>
@@ -558,7 +558,6 @@
 
           <button type="button" id="setBaseBtn" data-setbase class="hud-map-btn hud-setbase-btn hidden" aria-label="Tentukan lokasi base tim" title="Tentukan lokasi base tim (sekali)"><span aria-hidden="true">⌖</span> SET BASE</button>
 
-          <button type="button" id="openMapBtn" class="hud-map-btn" aria-label="Buka peta taktis" title="Peta taktis"><span aria-hidden="true">◈</span> MAP</button>
 
           <!-- GAME ACTION MENU -->
           <div
@@ -883,6 +882,17 @@
 
       </div>
       
+      <!-- ================================== -->
+      <!-- MINIMAP (selalu tampil selama gameplay; ketuk untuk memperbesar) -->
+      <!-- ================================== -->
+      <div id="playerMiniMap" class="pmini hidden">
+        <div id="playerMiniMapHost" class="pmini-host">
+          <div id="playerTacticalMap" class="pmap-canvas"></div>
+        </div>
+        <button type="button" id="miniMapExpand" class="pmini-tap" aria-label="Perbesar peta taktis" title="Ketuk untuk memperbesar peta"></button>
+        <span id="miniMapTag" class="pmini-tag">MAP</span>
+      </div>
+
       <!-- IN-GAME TACTICAL STT & CHAT HUD (MUNCUL SAAT GAME DIMULAI) -->
       <div id="gameplayCommsHud" class="gameplay-comms-hud gameplay-comms-layout">
         <section class="gameplay-chat-panel">
@@ -942,7 +952,7 @@
           <button type="button" id="closeMapBtn" class="weapon-qr-close" aria-label="Tutup peta">×</button>
         </div>
       </div>
-      <div id="playerTacticalMap" class="pmap-canvas"></div>
+      <div id="playerMapHost" class="pmap-host"></div>
       <div id="mapInfoBar" class="pmap-info"></div>
       <div class="pmap-legend">
         <span><i class="lg self"></i>KAMU</span>
@@ -1355,10 +1365,10 @@
   ></script>
 
   <!-- MAIN PLAYER SCRIPT -->
-  <script src="app.js?v=32"></script>
+  <script src="app.js?v=33"></script>
 
   <!-- PLAYER MAP -->
-  <script src="player-map.js?v=3"></script>
+  <script src="player-map.js?v=5"></script>
   <script src="player-gps.js?v=1"></script>
 
   <!-- SOCKET.IO -->
