@@ -1,25 +1,19 @@
 """GPS QR CODE — posisi HP penjaga QR upgrade senjata.
 
-Mandiri: membuat client Supabase sendiri dari .env, jadi tidak bergantung pada
-modul config lain. Didaftarkan di main.py lewat fastapi_app.include_router(...).
+Didaftarkan di routes/api.py seperti router lainnya.
 """
-import os
 import threading
 from datetime import datetime, timezone
 
-from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from supabase import create_client
 
-load_dotenv()
+from config.config import SUPABASE_URL, SUPABASE_KEY
 
-supabase = create_client(
-    os.getenv("SUPABASE_URL"),
-    os.getenv("SUPABASE_SERVICE_ROLE_KEY"),
-)
+supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
-gps_qrcode_router = APIRouter()
+router = APIRouter()
 
 # Catatan: data hilang saat server restart dan tidak dibagi antar worker.
 # Jalankan uvicorn dengan 1 worker, atau pindahkan ke tabel Supabase bila perlu.
@@ -55,7 +49,7 @@ def _find_match_by_room_code(room_code: str):
     return response.data[0] if response.data else None
 
 
-@gps_qrcode_router.post("/api/gps-qrcode/location")
+@router.post("/api/gps-qrcode/location")
 def gps_qrcode_location(data: GpsQrLocation):
     try:
         match = _find_match_by_room_code(data.room_code)
@@ -86,7 +80,7 @@ def gps_qrcode_location(data: GpsQrLocation):
         raise HTTPException(status_code=500, detail="Gagal menyimpan lokasi stasiun QR")
 
 
-@gps_qrcode_router.post("/api/gps-qrcode/stop")
+@router.post("/api/gps-qrcode/stop")
 def gps_qrcode_stop(data: GpsQrStop):
     try:
         match = _find_match_by_room_code(data.room_code)
@@ -102,7 +96,7 @@ def gps_qrcode_stop(data: GpsQrStop):
         raise HTTPException(status_code=500, detail="Gagal menghentikan stasiun QR")
 
 
-@gps_qrcode_router.get("/api/matches/{match_id}/gps-qrcode")
+@router.get("/api/matches/{match_id}/gps-qrcode")
 def gps_qrcode_list(match_id: str):
     now = datetime.now(timezone.utc)
     stations = []
