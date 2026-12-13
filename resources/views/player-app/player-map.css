@@ -24,7 +24,8 @@
   font:600 10px 'DM Mono',monospace;letter-spacing:1px;cursor:pointer
 }
 .pmap-btn.active{background:var(--lime);border-color:var(--lime);color:#10170a}
-.pmap-canvas{flex:1;min-height:0;border:1px solid var(--line);background:#0a1017;position:relative;z-index:1}
+.pmap-host{flex:1;min-height:0;border:1px solid var(--line);background:#0a1017;position:relative;z-index:1}
+.pmap-canvas{width:100%;height:100%;background:#0a1017}
 .pmap-canvas .leaflet-tile-pane{filter:invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%)}
 .pmap-canvas .leaflet-control-attribution{background:rgba(10,16,23,.8)!important;color:var(--muted)!important;font-size:9px!important}
 .pmap-canvas .leaflet-control-attribution a{color:var(--lime)!important}
@@ -121,3 +122,43 @@
 .pmap-confirm-card strong{display:block;font:700 13px 'DM Mono',monospace;letter-spacing:1px;color:#ffd166}
 .pmap-confirm-card p{margin:8px 0 14px;font-size:11px;line-height:1.6;color:#c4d0d9}
 .pmap-confirm-actions{display:flex;gap:8px;justify-content:flex-end}
+
+/* ==========================================
+   MINIMAP HUD (selalu tampil saat gameplay)
+   Atur ukuran/posisi lewat variabel di .pmini
+   ========================================== */
+.pmini{
+  --mini-size:132px;
+  position:absolute;z-index:26;
+  top:max(8px,env(safe-area-inset-top));
+  left:calc(max(8px,env(safe-area-inset-left)) + min(168px,40vw) + 8px);
+  width:var(--mini-size);height:var(--mini-size);
+  border:2px solid rgba(199,243,107,.75);border-radius:8px;overflow:hidden;
+  background:#0a1017;box-shadow:0 3px 14px rgba(0,0,0,.5)
+}
+.pmini.hidden{display:none!important}
+.pmini-host{position:absolute;inset:0}
+.pmini .pmap-canvas{position:absolute;inset:0}
+.pmini-tap{
+  position:absolute;inset:0;z-index:1100;width:100%;height:100%;padding:0;margin:0;
+  background:transparent;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent
+}
+.pmini-tag{
+  position:absolute;left:4px;top:4px;z-index:1101;padding:1px 5px;pointer-events:none;
+  background:rgba(5,10,15,.82);color:var(--lime);font:700 8px 'DM Mono',monospace;letter-spacing:1px
+}
+.pmini-tag.err{color:#ff9aa0}
+/* isi minimap diperkecil agar tidak menumpuk */
+.pmini .pmap-label{display:none}
+.pmini .pmap-self{transform:scale(.7)}
+.pmini .pmap-base{transform:scale(.75)}
+.pmini .leaflet-control-attribution{font-size:7px!important;padding:0 3px!important;line-height:1.3}
+.pmini .leaflet-popup{display:none}
+
+@media (max-height:420px){
+  .pmini{--mini-size:108px}
+}
+/* layar sempit / portrait: turun di bawah panel HP */
+@media (max-width:700px) and (orientation:portrait){
+  .pmini{--mini-size:112px;top:calc(max(8px,env(safe-area-inset-top)) + 96px);left:max(8px,env(safe-area-inset-left))}
+}
