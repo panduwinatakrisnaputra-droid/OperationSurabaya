@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#090d12">
+  <title>GPS QR CODE — Operation: Surabaya</title>
+  <link rel="stylesheet" href="gps-qrcode.css?v=1">
+</head>
+<body>
+  <main class="gq-shell">
+
+    <header class="gq-head">
+      <span class="gq-mark">⬆</span>
+      <div>
+        <p class="gq-eyebrow">PENJAGA QR UPGRADE SENJATA</p>
+        <h1>GPS QR CODE</h1>
+      </div>
+      <span id="gqPill" class="gq-pill off">OFF</span>
+    </header>
+
+    <p class="gq-lead">
+      Nyalakan GPS HP ini di lokasi QR Code upgrade senjata. Posisimu tampil langsung di
+      peta pemain dan dashboard selama GPS menyala.
+    </p>
+
+    <section class="gq-card">
+      <label for="gqRoom">KODE ROOM</label>
+      <input id="gqRoom" maxlength="8" placeholder="Contoh: 1F6B49C2" autocomplete="off" autocapitalize="characters" spellcheck="false">
+
+      <label for="gqName">NAMA STASIUN QR</label>
+      <input id="gqName" maxlength="40" placeholder="Contoh: QR UPGRADE 1" autocomplete="off">
+
+      <button type="button" id="gqToggle" class="gq-btn primary">NYALAKAN GPS</button>
+      <p id="gqMsg" class="gq-msg" aria-live="polite">Isi kode room dan nama stasiun, lalu nyalakan GPS.</p>
+    </section>
+
+    <section class="gq-card gq-stats" aria-live="polite">
+      <div><span>LATITUDE</span><strong id="gqLat">—</strong></div>
+      <div><span>LONGITUDE</span><strong id="gqLng">—</strong></div>
+      <div><span>AKURASI</span><strong id="gqAcc">—</strong></div>
+      <div><span>TERKIRIM</span><strong id="gqSent">0×</strong></div>
+      <div class="wide"><span>PENGIRIMAN TERAKHIR</span><strong id="gqLast">—</strong></div>
+    </section>
+
+    <ul class="gq-tips">
+      <li>Biarkan halaman ini terbuka dan layar menyala (layar otomatis ditahan menyala bila didukung).</li>
+      <li>Izinkan akses lokasi dan pakai mode <b>akurasi tinggi</b> / GPS di pengaturan HP.</li>
+      <li>Jangan pindah tab atau mengunci layar, karena GPS browser berhenti saat latar belakang.</li>
+    </ul>
+
+    <p class="gq-foot">STASIUN ID <b id="gqStationId">—</b></p>
+  </main>
+
+  <script src="gps-qrcode.js?v=1"></script>
+</body>
+</html>

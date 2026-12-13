@@ -2,6 +2,7 @@
 // OPERATION: SURABAYA — PLAYER MAP (Leaflet)
 // MINIMAP selalu tampil di HUD selama gameplay (ketuk untuk memperbesar jadi peta layar penuh).
 // Menampilkan: posisi saya (GPS live), rekan satu tim, dan base tim sendiri.
+// + stasiun QR upgrade senjata (GPS dari HP penjaga, halaman /gps-qrcode/) — terlihat oleh semua tim.
 // Posisi & base MUSUH sengaja TIDAK ditampilkan agar permainan tetap adil.
 // Lokasi base ditentukan SEKALI oleh pemain nomor 1 tiap tim (tombol SET BASE),
 // disimpan di server (match_teams.base_latitude/longitude) dan dibaca dari /health.
@@ -15,6 +16,7 @@
   const POLL_MS = 3000;
   const STALE_MS = 30000;   // > 30 dtk: marker rekan dipudarkan
   const LOST_MS = 120000;   // > 2 menit: marker rekan disembunyikan
+  const STATION_COLOR = '#ffb020';
   const MINI_ZOOM = 18;     // zoom minimap (~80 m lebar pandang)
 
   const el = (id) => document.getElementById(id);
@@ -33,6 +35,9 @@
   let busy = false;
   const mateGps = new Map();      // player_id -> { lat, lng, at }
   const mateMarkers = new Map();  // player_id -> L.Marker
+  const stationGps = new Map();      // station_id -> { lat, lng, at, name, active }
+  const stationMarkers = new Map();  // station_id -> L.Marker
+  let stationBusy = false;
   let baseMarker = null;          // marker base tim sendiri
   let selfMarker = null;
   let selfAccuracyCircle = null;
@@ -119,6 +124,13 @@
       iconSize: [16, 16], iconAnchor: [8, 8]
     });
   }
+  function stationIcon(stale) {
+    return L.divIcon({
+      className: '',
+      html: `<div class="pmap-station ${stale ? 'stale' : ''}" style="--c:${STATION_COLOR}">⬆</div>`,
+      iconSize: [26, 26], iconAnchor: [13, 13]
+    });
+  }
   function baseIcon(code, color, own, destroyed) {
     return L.divIcon({
       className: '',
@@ -147,6 +159,34 @@
       setStatus('Gagal sinkron posisi tim', true);
     } finally {
       busy = false;
+    }
+  }
+
+  // Stasiun QR upgrade: dikirim server dari GPS HP penjaga. Gagal/belum ada endpoint = diabaikan diam-diam.
+  async function fetchStations() {
+    if (stationBusy || typeof match === 'undefined' || !match) return;
+    stationBusy = true;
+    try {
+      const res = await api(`/api/matches/${match.id}/gps-qrcode`);
+      const list = Array.isArray(res) ? res : (res.stations || []);
+      const ids = new Set();
+      for (const st of list) {
+        const id = String(st.station_id ?? st.id ?? '');
+        const lat = Number(st.latitude ?? st.lat), lng = Number(st.longitude ?? st.lng);
+        if (!id || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
+        const at = st.updated_at ? new Date(st.updated_at).getTime() : Date.now();
+        stationGps.set(id, {
+          lat, lng, at: Number.isFinite(at) ? at : Date.now(),
+          name: String(st.station_name || st.name || 'QR UPGRADE'),
+          active: st.active !== false
+        });
+        ids.add(id);
+      }
+      for (const id of [...stationGps.keys()]) if (!ids.has(id)) stationGps.delete(id);
+    } catch (e) {
+      /* abaikan: jangan ganggu peta bila endpoint belum tersedia */
+    } finally {
+      stationBusy = false;
     }
   }
 
@@ -233,7 +273,37 @@
       }
     }
 
-    renderInfoBar(rows, seen.size);
+    // Stasiun QR upgrade senjata (semua tim bisa melihat)
+    const seenSt = new Set();
+    const stDists = [];
+    stationGps.forEach((st, id) => {
+      const age = now - st.at;
+      if (!st.active || age > LOST_MS) return;
+      seenSt.add(id);
+      const pos = [st.lat, st.lng];
+      const stale = age > STALE_MS;
+      const label = `⬆ ${esc(st.name)}`;
+      const popup = `<strong style="color:${STATION_COLOR}">${esc(st.name)}</strong><br>QR UPGRADE SENJATA<br>` +
+        `<small>${me ? fmtDist(haversine(me, pos)) + ' dari kamu · ' : ''}update ${Math.round(age / 1000)} dtk lalu</small>`;
+      let m = stationMarkers.get(id);
+      if (!m) {
+        m = L.marker(pos, { icon: stationIcon(stale), zIndexOffset: 300 }).addTo(map)
+          .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -12], className: 'pmap-label' })
+          .bindPopup(popup);
+        stationMarkers.set(id, m);
+      } else {
+        m.setLatLng(pos).setIcon(stationIcon(stale));
+        m.setTooltipContent(label);
+        m.setPopupContent(popup);
+      }
+      bounds.push(pos);
+      if (me) stDists.push(haversine(me, pos));
+    });
+    for (const [id, m] of stationMarkers) {
+      if (!seenSt.has(id)) { map.removeLayer(m); stationMarkers.delete(id); }
+    }
+
+    renderInfoBar(rows, seen.size, { count: seenSt.size, nearest: stDists.length ? Math.min(...stDists) : null });
 
     if (mode === 'mini') {
       // Minimap: selalu menempel di posisi pemain
@@ -247,14 +317,15 @@
     }
   }
 
-  function renderInfoBar(rows, mateCount) {
+  function renderInfoBar(rows, mateCount, st) {
     const bar = el('mapInfoBar');
     if (!bar) return;
     bar.innerHTML = rows.map((r) => r.unset
       ? `<div class="pmap-chip" style="--c:${r.color}"><b>BASE KAMU</b><span>BELUM DITENTUKAN</span></div>`
       : `<div class="pmap-chip" style="--c:${r.color}"><b>BASE KAMU</b>` +
         `<span>${r.destroyed ? 'HANCUR' : 'HP ' + esc(r.hpTxt)}${r.dist != null ? ' · ' + fmtDist(r.dist) : ''}</span></div>`
-    ).join('') + `<div class="pmap-chip"><b>REKAN</b><span>${mateCount} terlacak</span></div>`;
+    ).join('') + `<div class="pmap-chip"><b>REKAN</b><span>${mateCount} terlacak</span></div>` +
+      `<div class="pmap-chip" style="--c:${STATION_COLOR}"><b>QR UPGRADE</b><span>${st && st.count ? st.count + ' aktif' + (st.nearest != null ? ' · terdekat ' + fmtDist(st.nearest) : '') : 'BELUM AKTIF'}</span></div>`;
   }
 
   function fitAll(pts) {
@@ -269,6 +340,7 @@
     const me = selfLatLng();
     if (me) pts.push(me);
     mateMarkers.forEach((m) => pts.push([m.getLatLng().lat, m.getLatLng().lng]));
+    stationMarkers.forEach((m) => pts.push([m.getLatLng().lat, m.getLatLng().lng]));
     if (baseMarker) pts.push([baseMarker.getLatLng().lat, baseMarker.getLatLng().lng]);
     return pts;
   }
@@ -278,6 +350,9 @@
     mateGps.clear();
     for (const m of mateMarkers.values()) map?.removeLayer(m);
     mateMarkers.clear();
+    stationGps.clear();
+    for (const m of stationMarkers.values()) map?.removeLayer(m);
+    stationMarkers.clear();
     if (baseMarker) { map?.removeLayer(baseMarker); baseMarker = null; }
     if (selfMarker) { map?.removeLayer(selfMarker); selfMarker = null; }
     if (selfAccuracyCircle) { map?.removeLayer(selfAccuracyCircle); selfAccuracyCircle = null; }
@@ -294,9 +369,9 @@
     didInitialFit = false;
     setInteractive(false);
     setTimeout(() => map && map.invalidateSize(), 80);
-    fetchMateGps().then(render);
+    Promise.all([fetchMateGps(), fetchStations()]).then(render);
     render();
-    pollTimer = setInterval(async () => { await fetchMateGps(); render(); }, POLL_MS);
+    pollTimer = setInterval(async () => { await Promise.all([fetchMateGps(), fetchStations()]); render(); }, POLL_MS);
     // render ringan tiap detik agar titik GPS sendiri terasa live tanpa menambah request
     renderTimer = setInterval(render, 1000);
   }
